@@ -13,6 +13,7 @@ import type { ProFeatureKey } from "@/lib/pro";
 import { track } from "@/lib/analytics";
 
 import { Sparkles, Tape } from "./festival-decor";
+import { ChristmasSaleSection } from "./christmas-section";
 import { OfferHeadline, PriceLine } from "./sale-offer";
 import { SaleCountdown } from "./sale-countdown";
 import "./festival-fonts";
@@ -36,6 +37,7 @@ export function FestivalSaleSection() {
   const settings = useFestivalSettings();
   if (!isFestivalActive(settings)) return null;
   const theme = settings.theme;
+  if (settings.theme === "christmas") return <ChristmasSaleSection settings={settings} />; // the white + blue Christmas & New Year look (NCERT Line by Line launch)
   const t = THEMES[theme];
   const p = t.prefix;
   const pct = settings.discountPercent;

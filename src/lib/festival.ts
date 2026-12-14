@@ -32,7 +32,7 @@ export const THEMES: Record<
     prefix: "dw" | "xm";
     /** Suggested discount when the admin picks this festival. */
     defaultPercent: number;
-    /** Suggested end: Diwali (Lakshmi Puja) is 8 Nov 2026, the sale runs two days past it; Christmas is 25 Dec, the sale runs till 27 Dec. */
+    /** Suggested end: Diwali (Lakshmi Puja) is 8 Nov 2026, the sale runs two days past it; the Christmas & New Year sale runs through the NCERT Line by Line launch (1 Jan 2027) till 3 Jan. */
     defaultEndsAt: number;
     popupStorageKey: string;
     /** Small pill above the headline. */
@@ -61,17 +61,17 @@ export const THEMES: Record<
     bigWord: "Diwali",
   },
   christmas: {
-    label: "Christmas",
+    label: "Christmas & New Year",
     prefix: "xm",
     defaultPercent: 25,
-    defaultEndsAt: Date.parse("2026-12-27T23:59:59+05:30"),
-    popupStorageKey: "edurack-christmas-popup-2026",
-    kicker: "Season of giving",
-    headWord: "Christmas",
+    defaultEndsAt: Date.parse("2027-01-03T23:59:59+05:30"),
+    popupStorageKey: "edurack-christmas-popup-2026-v2",
+    kicker: "Christmas & New Year Sale",
+    headWord: "Year-End Sale",
     greeting: "Merry Christmas",
-    tape: "Christmas sale",
-    pitch: "Gift yourself a head start.",
-    bigWord: "Noël",
+    tape: "Christmas & New Year sale",
+    pitch: "Bigger learning. A new beginning.",
+    bigWord: "2027",
   },
 };
 
@@ -86,6 +86,36 @@ export const FESTIVAL_SALE = {
   popupDelayMs: 3500,
   productName: "Edurack Pro",
 } as const;
+
+/**
+ * The big release the Christmas & New Year sale builds up to: NCERT Line by Line, chapter-wise and topic-wise questions straight from NCERT.
+ * The launch moment is fixed (midnight, 1 Jan 2027, India time), separate from the admin-editable sale end. Once it passes, the countdown turns
+ * into a "Live now" banner by itself.
+ */
+export const NCERT_LAUNCH = {
+  at: Date.parse("2027-01-01T00:00:00+05:30"),
+  /** "1 Jan 2027" */
+  dateLabel: "1 Jan 2027",
+  questionCount: "15,000+",
+  /** Where "open it" goes once it is live (same deep link the dashboard banner uses). */
+  openPath: "/pyq" as const,
+} as const;
+
+/** Has NCERT Line by Line launched yet (by the clock)? Whether a student can open it is still decided by getNcertAccess. */
+export const isNcertLaunched = (now: number = Date.now()): boolean => now >= NCERT_LAUNCH.at;
+
+/**
+ * Title, description and share image for the homepage while the Christmas & New Year sale is live (so Google, WhatsApp, LinkedIn and X
+ * show the sale and the NCERT Line by Line launch). Null whenever it is not, and the homepage keeps its normal tags.
+ */
+export function festivalLandingSeo(s: FestivalSettings | null | undefined, now: number = Date.now()): { title: string; description: string; image: string } | null {
+  if (!s || s.theme !== "christmas" || !isFestivalActive(s, now)) return null;
+  return {
+    title: "Edurack | Christmas & New Year Sale",
+    description: `Flat ${s.discountPercent}% off Edurack Pro in the Christmas & New Year Sale. NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}: ${NCERT_LAUNCH.questionCount} questions over every NCERT chapter and topic.`,
+    image: "/og-christmas-ncert-launch.jpg",
+  };
+}
 
 /** Whatever was stored or sent, reduced to valid settings; anything missing or odd falls back to the theme's default (sale off). */
 export function cleanFestivalSettings(raw: unknown): FestivalSettings {

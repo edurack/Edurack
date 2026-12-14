@@ -11,6 +11,7 @@ import { track } from "@/lib/analytics";
 import { SaleCountdown } from "./sale-countdown";
 import { Diya, Sparkles, Tape, Tree } from "./festival-decor";
 import { OfferHeadline, PriceLine } from "./sale-offer";
+import { ChristmasPopup } from "./christmas-popup";
 import "./festival-fonts";
 
 const seen = (theme: FestivalTheme) => {
@@ -48,6 +49,8 @@ export function FestivalPopup() {
     markSeen(theme);
     setOpen(false);
   }
+
+  if (settings.theme === "christmas") return <ChristmasPopup open={open} close={close} settings={settings} />; // white + blue look; `settings.theme` (not `theme`) so the Diwali code below keeps its full type
 
   const pct = settings.discountPercent;
 

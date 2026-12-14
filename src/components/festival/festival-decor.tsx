@@ -6,7 +6,7 @@ import { THEMES, type FestivalTheme } from "@/lib/festival";
 
 const BULB_COLORS: Record<FestivalTheme, string[]> = {
   diwali: ["#ffb52e", "#ff7a1a", "#ffd978", "#ff5a2b", "#ffc94d"],
-  christmas: ["#ff4a4a", "#35d46f", "#ffd978", "#fff6e0", "#ff7a7a", "#6fe39a"],
+  christmas: ["#3b82f6", "#ef4444", "#ffd978", "#ffffff", "#60a5fa", "#fca5a5"],
 };
 const TILE_COUNT = 30; // 30 × 100px = 3000px of swags, clipped to the viewport
 

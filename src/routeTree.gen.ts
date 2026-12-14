@@ -35,6 +35,7 @@ import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapBlogDotxmlRouteImport } from './routes/sitemap-blog[.]xml'
 import { Route as SitemapJeeDotxmlRouteImport } from './routes/sitemap-jee[.]xml'
 import { Route as SitemapMentorsDotxmlRouteImport } from './routes/sitemap-mentors[.]xml'
+import { Route as SitemapNcertDotxmlRouteImport } from './routes/sitemap-ncert[.]xml'
 import { Route as SitemapNeetDotxmlRouteImport } from './routes/sitemap-neet[.]xml'
 import { Route as SitemapPagesDotxmlRouteImport } from './routes/sitemap-pages[.]xml'
 import { Route as SitemapQuestionsDotxmlRouteImport } from './routes/sitemap-questions[.]xml'
@@ -73,6 +74,7 @@ import { Route as MentorOnboardingApplicationIdRouteImport } from './routes/ment
 import { Route as MentorProfileMentorIdRouteImport } from './routes/mentor-profile.$mentorId'
 import { Route as MentorSessionOfferingIdRouteImport } from './routes/mentor-session/$offeringId'
 import { Route as MentorDashboardRouteImport } from './routes/mentor.dashboard'
+import { Route as NcertIdRouteImport } from './routes/ncert.$id'
 import { Route as NeetMostRepeatedTopicsRouteImport } from './routes/neet.most-repeated-topics'
 import { Route as NeetQuestionOfTheDayRouteImport } from './routes/neet.question-of-the-day'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
@@ -244,6 +246,11 @@ const SitemapJeeDotxmlRoute = SitemapJeeDotxmlRouteImport.update({
 const SitemapMentorsDotxmlRoute = SitemapMentorsDotxmlRouteImport.update({
   id: '/sitemap-mentors.xml',
   path: '/sitemap-mentors.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapNcertDotxmlRoute = SitemapNcertDotxmlRouteImport.update({
+  id: '/sitemap-ncert.xml',
+  path: '/sitemap-ncert.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapNeetDotxmlRoute = SitemapNeetDotxmlRouteImport.update({
@@ -436,6 +443,11 @@ const MentorSessionOfferingIdRoute = MentorSessionOfferingIdRouteImport.update({
 const MentorDashboardRoute = MentorDashboardRouteImport.update({
   id: '/mentor/dashboard',
   path: '/mentor/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NcertIdRoute = NcertIdRouteImport.update({
+  id: '/ncert/$id',
+  path: '/ncert/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NeetMostRepeatedTopicsRoute = NeetMostRepeatedTopicsRouteImport.update({
@@ -693,6 +705,7 @@ export interface FileRoutesByFullPath {
   '/sitemap-blog.xml': typeof SitemapBlogDotxmlRoute
   '/sitemap-jee.xml': typeof SitemapJeeDotxmlRoute
   '/sitemap-mentors.xml': typeof SitemapMentorsDotxmlRoute
+  '/sitemap-ncert.xml': typeof SitemapNcertDotxmlRoute
   '/sitemap-neet.xml': typeof SitemapNeetDotxmlRoute
   '/sitemap-pages.xml': typeof SitemapPagesDotxmlRoute
   '/sitemap-questions.xml': typeof SitemapQuestionsDotxmlRoute
@@ -729,6 +742,7 @@ export interface FileRoutesByFullPath {
   '/mentor-profile/$mentorId': typeof MentorProfileMentorIdRoute
   '/mentor-session/$offeringId': typeof MentorSessionOfferingIdRoute
   '/mentor/dashboard': typeof MentorDashboardRoute
+  '/ncert/$id': typeof NcertIdRoute
   '/neet/most-repeated-topics': typeof NeetMostRepeatedTopicsRoute
   '/neet/question-of-the-day': typeof NeetQuestionOfTheDayRoute
   '/pay/$token': typeof PayTokenRoute
@@ -801,6 +815,7 @@ export interface FileRoutesByTo {
   '/sitemap-blog.xml': typeof SitemapBlogDotxmlRoute
   '/sitemap-jee.xml': typeof SitemapJeeDotxmlRoute
   '/sitemap-mentors.xml': typeof SitemapMentorsDotxmlRoute
+  '/sitemap-ncert.xml': typeof SitemapNcertDotxmlRoute
   '/sitemap-neet.xml': typeof SitemapNeetDotxmlRoute
   '/sitemap-pages.xml': typeof SitemapPagesDotxmlRoute
   '/sitemap-questions.xml': typeof SitemapQuestionsDotxmlRoute
@@ -837,6 +852,7 @@ export interface FileRoutesByTo {
   '/mentor-profile/$mentorId': typeof MentorProfileMentorIdRoute
   '/mentor-session/$offeringId': typeof MentorSessionOfferingIdRoute
   '/mentor/dashboard': typeof MentorDashboardRoute
+  '/ncert/$id': typeof NcertIdRoute
   '/neet/most-repeated-topics': typeof NeetMostRepeatedTopicsRoute
   '/neet/question-of-the-day': typeof NeetQuestionOfTheDayRoute
   '/pay/$token': typeof PayTokenRoute
@@ -910,6 +926,7 @@ export interface FileRoutesById {
   '/sitemap-blog.xml': typeof SitemapBlogDotxmlRoute
   '/sitemap-jee.xml': typeof SitemapJeeDotxmlRoute
   '/sitemap-mentors.xml': typeof SitemapMentorsDotxmlRoute
+  '/sitemap-ncert.xml': typeof SitemapNcertDotxmlRoute
   '/sitemap-neet.xml': typeof SitemapNeetDotxmlRoute
   '/sitemap-pages.xml': typeof SitemapPagesDotxmlRoute
   '/sitemap-questions.xml': typeof SitemapQuestionsDotxmlRoute
@@ -946,6 +963,7 @@ export interface FileRoutesById {
   '/mentor-profile/$mentorId': typeof MentorProfileMentorIdRoute
   '/mentor-session/$offeringId': typeof MentorSessionOfferingIdRoute
   '/mentor/dashboard': typeof MentorDashboardRoute
+  '/ncert/$id': typeof NcertIdRoute
   '/neet/most-repeated-topics': typeof NeetMostRepeatedTopicsRoute
   '/neet/question-of-the-day': typeof NeetQuestionOfTheDayRoute
   '/pay/$token': typeof PayTokenRoute
@@ -1020,6 +1038,7 @@ export interface FileRouteTypes {
     | '/sitemap-blog.xml'
     | '/sitemap-jee.xml'
     | '/sitemap-mentors.xml'
+    | '/sitemap-ncert.xml'
     | '/sitemap-neet.xml'
     | '/sitemap-pages.xml'
     | '/sitemap-questions.xml'
@@ -1056,6 +1075,7 @@ export interface FileRouteTypes {
     | '/mentor-profile/$mentorId'
     | '/mentor-session/$offeringId'
     | '/mentor/dashboard'
+    | '/ncert/$id'
     | '/neet/most-repeated-topics'
     | '/neet/question-of-the-day'
     | '/pay/$token'
@@ -1128,6 +1148,7 @@ export interface FileRouteTypes {
     | '/sitemap-blog.xml'
     | '/sitemap-jee.xml'
     | '/sitemap-mentors.xml'
+    | '/sitemap-ncert.xml'
     | '/sitemap-neet.xml'
     | '/sitemap-pages.xml'
     | '/sitemap-questions.xml'
@@ -1164,6 +1185,7 @@ export interface FileRouteTypes {
     | '/mentor-profile/$mentorId'
     | '/mentor-session/$offeringId'
     | '/mentor/dashboard'
+    | '/ncert/$id'
     | '/neet/most-repeated-topics'
     | '/neet/question-of-the-day'
     | '/pay/$token'
@@ -1236,6 +1258,7 @@ export interface FileRouteTypes {
     | '/sitemap-blog.xml'
     | '/sitemap-jee.xml'
     | '/sitemap-mentors.xml'
+    | '/sitemap-ncert.xml'
     | '/sitemap-neet.xml'
     | '/sitemap-pages.xml'
     | '/sitemap-questions.xml'
@@ -1272,6 +1295,7 @@ export interface FileRouteTypes {
     | '/mentor-profile/$mentorId'
     | '/mentor-session/$offeringId'
     | '/mentor/dashboard'
+    | '/ncert/$id'
     | '/neet/most-repeated-topics'
     | '/neet/question-of-the-day'
     | '/pay/$token'
@@ -1345,6 +1369,7 @@ export interface RootRouteChildren {
   SitemapBlogDotxmlRoute: typeof SitemapBlogDotxmlRoute
   SitemapJeeDotxmlRoute: typeof SitemapJeeDotxmlRoute
   SitemapMentorsDotxmlRoute: typeof SitemapMentorsDotxmlRoute
+  SitemapNcertDotxmlRoute: typeof SitemapNcertDotxmlRoute
   SitemapNeetDotxmlRoute: typeof SitemapNeetDotxmlRoute
   SitemapPagesDotxmlRoute: typeof SitemapPagesDotxmlRoute
   SitemapQuestionsDotxmlRoute: typeof SitemapQuestionsDotxmlRoute
@@ -1381,6 +1406,7 @@ export interface RootRouteChildren {
   MentorProfileMentorIdRoute: typeof MentorProfileMentorIdRoute
   MentorSessionOfferingIdRoute: typeof MentorSessionOfferingIdRoute
   MentorDashboardRoute: typeof MentorDashboardRoute
+  NcertIdRoute: typeof NcertIdRoute
   NeetMostRepeatedTopicsRoute: typeof NeetMostRepeatedTopicsRoute
   NeetQuestionOfTheDayRoute: typeof NeetQuestionOfTheDayRoute
   PayTokenRoute: typeof PayTokenRoute
@@ -1608,6 +1634,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap-mentors.xml'
       fullPath: '/sitemap-mentors.xml'
       preLoaderRoute: typeof SitemapMentorsDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap-ncert.xml': {
+      id: '/sitemap-ncert.xml'
+      path: '/sitemap-ncert.xml'
+      fullPath: '/sitemap-ncert.xml'
+      preLoaderRoute: typeof SitemapNcertDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap-neet.xml': {
@@ -1874,6 +1907,13 @@ declare module '@tanstack/react-router' {
       path: '/mentor/dashboard'
       fullPath: '/mentor/dashboard'
       preLoaderRoute: typeof MentorDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ncert/$id': {
+      id: '/ncert/$id'
+      path: '/ncert/$id'
+      fullPath: '/ncert/$id'
+      preLoaderRoute: typeof NcertIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/neet/most-repeated-topics': {
@@ -2211,6 +2251,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapBlogDotxmlRoute: SitemapBlogDotxmlRoute,
   SitemapJeeDotxmlRoute: SitemapJeeDotxmlRoute,
   SitemapMentorsDotxmlRoute: SitemapMentorsDotxmlRoute,
+  SitemapNcertDotxmlRoute: SitemapNcertDotxmlRoute,
   SitemapNeetDotxmlRoute: SitemapNeetDotxmlRoute,
   SitemapPagesDotxmlRoute: SitemapPagesDotxmlRoute,
   SitemapQuestionsDotxmlRoute: SitemapQuestionsDotxmlRoute,
@@ -2247,6 +2288,7 @@ const rootRouteChildren: RootRouteChildren = {
   MentorProfileMentorIdRoute: MentorProfileMentorIdRoute,
   MentorSessionOfferingIdRoute: MentorSessionOfferingIdRoute,
   MentorDashboardRoute: MentorDashboardRoute,
+  NcertIdRoute: NcertIdRoute,
   NeetMostRepeatedTopicsRoute: NeetMostRepeatedTopicsRoute,
   NeetQuestionOfTheDayRoute: NeetQuestionOfTheDayRoute,
   PayTokenRoute: PayTokenRoute,

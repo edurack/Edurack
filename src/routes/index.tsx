@@ -1,5 +1,6 @@
 import { createFileRoute, Link, Await } from "@tanstack/react-router";
 import { pageHead, SITE_URL } from "@/lib/seo";
+import { festivalLandingSeo, type FestivalSettings } from "@/lib/festival";
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   IconMenu2 as Menu,
@@ -83,15 +84,22 @@ export const Route = createFileRoute("/")({
   // (the problem, the product, the team) lives on /about, and this WebPage
   // node just points at it rather than duplicating the Organization/
   // WebSite nodes __root.tsx already sets for every page.
-  head: () =>
-    pageHead({
-      title: "NEET & JEE CBT Practice + Mentors | Edurack",
+  head: ({ matches }) => {
+    // While the Christmas & New Year sale is live (switch + end time live in the root loader), the title, description and share image
+    // sell the sale and the NCERT Line by Line launch; when it ends they go back to the normal tags by themselves.
+    const festival = (matches.find((m) => m.routeId === "__root__")?.loaderData as { festival?: FestivalSettings } | undefined)?.festival;
+    const sale = festivalLandingSeo(festival);
+    return pageHead({
+      title: sale?.title ?? "NEET & JEE CBT Practice + Mentors | Edurack",
       rawTitle: true,
       path: "/",
       description:
+        sale?.description ??
         "Exam-format CBT mocks and previous year questions with detailed solutions for NEET and JEE, plus mentors who cleared the exam. Free to start.",
+      image: sale?.image,
       jsonLd: landingJsonLd(),
-    }),
+    });
+  },
   loader: () => {
     return {
       mentorsPromise: listMentorsForLanding().then(
