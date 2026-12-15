@@ -22,8 +22,8 @@ export function useLaunchCountdown(): { left: Countdown | null; live: boolean } 
   return state;
 }
 
-/** Four tiles: Days · Hours · Mins · Secs until the launch. `tone="dark"` is for the navy launch banner, `"light"` for white cards. */
-export function LaunchCountdown({ tone = "light", compact = false, className = "" }: { tone?: "light" | "dark"; compact?: boolean; className?: string }) {
+/** Days · Hours · Mins · Secs as big chrome numerals separated by hairlines (no boxes). `size="sm"` for the popup. */
+export function LaunchCountdown({ size = "lg", className = "" }: { size?: "lg" | "sm"; className?: string }) {
   const { left } = useLaunchCountdown();
   const cells: [string, string][] = [
     [left ? pad2(left.d) : "––", "Days"],
@@ -32,11 +32,11 @@ export function LaunchCountdown({ tone = "light", compact = false, className = "
     [left ? pad2(left.s) : "––", "Secs"],
   ];
   return (
-    <div role="timer" aria-label={`Time left until NCERT Line by Line launches on ${NCERT_LAUNCH.dateLabel}`} className={`grid grid-cols-4 gap-2 ${className}`}>
+    <div role="timer" aria-label={`Time left until NCERT Line by Line launches on ${NCERT_LAUNCH.dateLabel}`} className={`xm-cd ${size === "sm" ? "xm-cd-sm" : ""} ${className}`}>
       {cells.map(([v, label]) => (
-        <div key={label} className={`xm-tile-box xm-tile-${tone} text-center ${compact ? "px-1 py-2" : "px-1 py-2.5 sm:py-3"}`}>
-          <div className={`xm-num font-extrabold tabular-nums leading-none ${compact ? "text-xl" : "text-2xl sm:text-[1.7rem]"}`}>{v}</div>
-          <div className="mt-1 text-[10px] font-medium opacity-70">{label}</div>
+        <div key={label} className="xm-cd-cell">
+          <b className="xm-mega xm-chrome xm-cd-num tabular-nums">{v}</b>
+          <span className="xm-cd-label">{label}</span>
         </div>
       ))}
     </div>

@@ -88,13 +88,12 @@ export const FESTIVAL_SALE = {
 } as const;
 
 /**
- * The big release the Christmas & New Year sale builds up to: NCERT Line by Line, chapter-wise and topic-wise questions straight from NCERT.
- * The launch moment is fixed (midnight, 1 Jan 2027, India time), separate from the admin-editable sale end. Once it passes, the countdown turns
- * into a "Live now" banner by itself.
+ * The release the Christmas & New Year sale builds up to: NCERT Line by Line (chapter-wise, topic-wise NCERT questions).
+ * The launch moment is fixed (midnight, 1 Jan 2027, India time) and separate from the admin-editable sale end. Once it passes, the countdown
+ * turns into a "Live now" state by itself.
  */
 export const NCERT_LAUNCH = {
   at: Date.parse("2027-01-01T00:00:00+05:30"),
-  /** "1 Jan 2027" */
   dateLabel: "1 Jan 2027",
   questionCount: "15,000+",
   /** Where "open it" goes once it is live (same deep link the dashboard banner uses). */
@@ -111,7 +110,7 @@ export const isNcertLaunched = (now: number = Date.now()): boolean => now >= NCE
 export function festivalLandingSeo(s: FestivalSettings | null | undefined, now: number = Date.now()): { title: string; description: string; image: string } | null {
   if (!s || s.theme !== "christmas" || !isFestivalActive(s, now)) return null;
   return {
-    title: "Edurack | Christmas & New Year Sale",
+    title: "Christmas & New Year Sale + NCERT Line by Line | Edurack",
     description: `Flat ${s.discountPercent}% off Edurack Pro in the Christmas & New Year Sale. NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}: ${NCERT_LAUNCH.questionCount} questions over every NCERT chapter and topic.`,
     image: "/og-christmas-ncert-launch.jpg",
   };

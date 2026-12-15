@@ -1,0 +1,12 @@
+ edurack-christmas-artwork-and-meta.patch     | 4589 [32m++++++++++++++++++++++++++[m
+ edurack-christmas-newyear-ncert-launch.patch | 1160 [32m+++++++[m
+ edurack-overview-redesign-first.patch        | 1208 [31m-------[m
+ edurack-overview-redesign-v2.patch           |  215 [31m--[m
+ edurack-overview-redesign-v3.patch           |  165 [31m-[m
+ edurack-overview-redesign.patch              | 1208 [31m-------[m
+ ncert-public-pages-and-sitemap.patch         |  537 [31m---[m
+ ncert-svg-fix.patch                          |  280 [31m--[m
+ pyq-revamp.patch                             |  662 [31m----[m
+ src.zip                                      |  Bin [31m1655299[m -> [32m0[m bytes
+ src/routeTree.gen.ts                         |   42 [32m+[m
+ 11 files changed, 5791 insertions(+), 4275 deletions(-)

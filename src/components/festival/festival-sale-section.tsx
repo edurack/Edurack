@@ -13,7 +13,7 @@ import type { ProFeatureKey } from "@/lib/pro";
 import { track } from "@/lib/analytics";
 
 import { Sparkles, Tape } from "./festival-decor";
-import { ChristmasSaleSection } from "./christmas-section";
+import { WinterSaleSection } from "./winter-section";
 import { OfferHeadline, PriceLine } from "./sale-offer";
 import { SaleCountdown } from "./sale-countdown";
 import "./festival-fonts";
@@ -36,8 +36,8 @@ const TILES: { key: ProFeatureKey; icon: typeof Infinity; title: string; body: s
 export function FestivalSaleSection() {
   const settings = useFestivalSettings();
   if (!isFestivalActive(settings)) return null;
+  if (settings.theme === "christmas") return <WinterSaleSection settings={settings} />; // the dark aurora Christmas & New Year stage (NCERT Line by Line launch)
   const theme = settings.theme;
-  if (settings.theme === "christmas") return <ChristmasSaleSection settings={settings} />; // the white + blue Christmas & New Year look (NCERT Line by Line launch)
   const t = THEMES[theme];
   const p = t.prefix;
   const pct = settings.discountPercent;
