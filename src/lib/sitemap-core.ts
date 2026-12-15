@@ -32,6 +32,7 @@ export const staticRoutes: { path: string; lastmod: string; priority: number; ch
   { path: "/", lastmod: "2026-11-02", priority: 1.0, changefreq: "weekly" },
   { path: "/blog", lastmod: "2026-09-25", priority: 0.7, changefreq: "daily" },
   { path: "/pyq", lastmod: "2026-10-11", priority: 0.9, changefreq: "weekly" },
+  { path: "/ncert-line-by-line", lastmod: "2026-12-16", priority: 0.9, changefreq: "weekly" },
   { path: "/mentorship-sessions", lastmod: "2026-10-30", priority: 0.8, changefreq: "daily" },
   { path: "/pro", lastmod: "2026-10-30", priority: 0.7, changefreq: "weekly" },
   { path: "/free-resources", lastmod: "2026-10-15", priority: 0.8, changefreq: "weekly" },

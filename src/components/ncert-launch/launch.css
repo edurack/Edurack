@@ -1,0 +1,174 @@
+/* Isolated NCERT product landing styles — no changes to the rest of Edurack. */
+.ncl-page {
+  --ncl-ink: #111c31;
+  --ncl-muted: #536178;
+  --ncl-accent: #245ce5;
+  background: #fff;
+  color: var(--ncl-ink);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+.ncl-page *, .ncl-page *::before, .ncl-page *::after { box-sizing: border-box; }
+.ncl-page a, .ncl-page button { -webkit-tap-highlight-color: transparent; }
+.ncl-page :is(a, button, summary):focus-visible { outline: 3px solid #6499ff; outline-offset: 4px; }
+.ncl-wrap { max-width: 1200px; padding-inline: clamp(20px, 4vw, 48px); margin-inline: auto; }
+.ncl-hero {
+  background: radial-gradient(ellipse at 90% 12%, #24366e 0, transparent 46%),
+    radial-gradient(ellipse at 10% 100%, #172c50 0, transparent 53%), #080e1c;
+  color: #f8faff;
+  position: relative;
+  overflow: hidden;
+}
+.ncl-hero::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .42;
+  background-image: linear-gradient(#8aaaff19 1px, transparent 1px), linear-gradient(90deg, #8aaaff19 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: linear-gradient(90deg, transparent, #000);
+}
+.ncl-hero-grid {
+  position: relative; display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(30px, 5vw, 76px);
+  align-items: center; padding-block: clamp(52px, 8vw, 116px) 62px;
+}
+.ncl-kicker { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .07em; color: #aabfe9; }
+.ncl-hero h1 {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif; font-size: clamp(3.7rem, 7.35vw, 6.9rem);
+  font-weight: 800; line-height: .91; letter-spacing: -.055em; margin: 25px 0;
+}
+.ncl-hero h1 span { font-size: .69em; font-weight: 600; letter-spacing: -.05em; color: #b8cdfc; }
+.ncl-hero-desc { max-width: 510px; font-size: clamp(15px, 1.6vw, 18px); line-height: 1.75; color: #c7d1e4; }
+.ncl-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 15px; margin-top: 28px; }
+.ncl-button {
+  min-height: 50px; display: inline-flex; justify-content: center; align-items: center; gap: 10px;
+  border-radius: 10px; padding: 12px 20px; text-decoration: none; font-size: 14px; line-height: 1.35;
+  font-weight: 700; transition: background .15s, box-shadow .15s; text-align: center; cursor: pointer;
+}
+.ncl-button svg { flex-shrink: 0; }
+.ncl-secondary { background: #ffffff0b; border: 1px solid #ffffff42; color: white; }
+.ncl-secondary:hover { background: #ffffff1a; }
+.ncl-primary { background: #2c64ed; color: #fff; box-shadow: 0 8px 24px #1246bf38; }
+.ncl-primary:hover { background: #204fc5; }
+.ncl-pro-note { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: #ccd9ed; }
+.ncl-pro-note svg { color: #85d1c1; }
+.ncl-launch-panel {
+  position: relative; min-width: 0; padding: clamp(19px, 3vw, 32px); border-radius: 25px;
+  border: 1px solid #a1baff42; background: radial-gradient(ellipse at 50% 0%, #35539980, transparent 56%), #111c32;
+  box-shadow: inset 0 1px 0 #d4e0ff3b, 0 24px 60px #0005; scroll-margin-top: 100px;
+}
+.ncl-launch-top { display: flex; justify-content: space-between; align-items: center; color: #b2c4ee; gap: 8px; }
+.ncl-status { font-size: 12px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.ncl-status > span { width: 8px; height: 8px; border-radius: 50%; background: #93b8ff; box-shadow: 0 0 14px #8bb4ff; }
+.ncl-clock-heading { margin-top: 29px; font: 700 clamp(1.35rem, 2.4vw, 1.8rem)/1.2 "Bricolage Grotesque", system-ui, sans-serif; }
+.ncl-clock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 25px; }
+.ncl-clock-cell { min-width: 0; text-align: center; padding: 7px 1px; }
+.ncl-clock-cell + .ncl-clock-cell { border-left: 1px solid #b7c9ff32; }
+.ncl-clock-cell b {
+  font: 800 clamp(2rem, 4.5vw, 3.6rem)/1 "Bricolage Grotesque", system-ui, sans-serif;
+  letter-spacing: -.04em; font-variant-numeric: tabular-nums; display: block;
+  color: #f3f6ff;
+}
+.ncl-clock-cell span { display: block; margin-top: 9px; font-size: clamp(9px, 1vw, 11px); letter-spacing: .04em; color: #c0ccea; }
+.ncl-date { margin: 23px 0; padding-top: 19px; border-top: 1px solid #a1baff30; font-size: 13px; color: #d2def5; text-align: center; }
+.ncl-release-date { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: clamp(20px, 3vw, 32px); font-weight: 800; margin-top: 24px; }
+.ncl-launch-panel .ncl-primary { width: 100%; }
+.ncl-access-message { margin-top: 11px; min-height: 1.2em; text-align: center; font-size: 12px; color: #c0cce4; line-height: 1.45; }
+.ncl-panel-link, .ncl-text-button { display: flex; gap: 7px; justify-content: center; align-items: center; color: #dce7ff; font-size: 13px; font-weight: 700; margin-top: 16px; min-height: 32px; width: 100%; }
+.ncl-panel-link:hover, .ncl-text-button:hover { text-decoration: underline; }
+.ncl-stats { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid #a1baff30; padding-block: 24px 30px; }
+.ncl-stats > div { display: flex; flex-direction: column; gap: 5px; padding: 0 20px; text-align: center; }
+.ncl-stats > div + div { border-left: 1px solid #a1baff30; }
+.ncl-stats strong { font: 800 clamp(1.6rem, 4vw, 2.7rem)/1.1 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.03em; }
+.ncl-stats span { font-size: 12px; color: #c6d2e7; line-height: 1.4; }
+.ncl-section { padding-block: clamp(56px, 8vw, 104px); }
+.ncl-section h2, .ncl-pro-card h2 { font: 800 clamp(2rem, 4.4vw, 3.5rem)/1.08 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.035em; }
+.ncl-section h2 span { color: #566a8f; font-weight: 600; }
+.ncl-section-intro { color: var(--ncl-muted); font-size: 15px; line-height: 1.7; max-width: 530px; margin-top: 16px; }
+.ncl-practice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(30px, 7vw, 90px); align-items: center; scroll-margin-top: 70px; }
+.ncl-steps { margin-top: 26px; display: grid; gap: 21px; }
+.ncl-steps > div { display: flex; align-items: flex-start; gap: 15px; }
+.ncl-steps > div > svg { box-sizing: content-box; width: 21px; height: 21px; flex-shrink: 0; padding: 10px; background: #eaf0ff; color: #2a59cf; border-radius: 11px; }
+.ncl-steps h3, .ncl-feature h3 { font-size: 16px; font-weight: 800; line-height: 1.35; }
+.ncl-steps p, .ncl-feature p { font-size: 14px; color: var(--ncl-muted); line-height: 1.6; margin-top: 5px; }
+.ncl-demo { border: 1px solid #d4dfef; border-radius: 20px; overflow: hidden; box-shadow: 0 16px 48px #213e7a12; background: white; }
+.ncl-demo-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; background: #f2f6fc; border-bottom: 1px solid #dbe3f0; padding: 15px 20px; }
+.ncl-demo-top > span { display: flex; align-items: center; gap: 7px; font-weight: 800; font-size: 13px; }
+.ncl-demo-top small { color: #596c8a; font-size: 11px; }
+.ncl-demo-body { padding: clamp(17px, 3vw, 28px); }
+.ncl-demo-crumb { color: #607397; font-size: 12px; line-height: 1.4; }
+.ncl-demo-question { margin-block: 16px; }
+.ncl-demo-question span { background: #e5f5ed; color: #17623f; border-radius: 6px; display: inline-block; padding: 3px 8px; font-size: 11px; font-weight: 800; }
+.ncl-demo-question p { margin-top: 9px; font-weight: 700; font-size: 17px; line-height: 1.5; }
+.ncl-answers { display: grid; gap: 8px; }
+.ncl-answers button { display: flex; align-items: center; gap: 10px; text-align: left; min-height: 44px; padding: 8px 12px; border: 1px solid #d9e0ed; border-radius: 9px; font-size: 13px; font-weight: 600; color: #25344f; }
+.ncl-answers button:hover { background: #f0f5ff; border-color: #96b4eb; }
+.ncl-option-letter { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 6px; background: #edf1f8; flex-shrink: 0; font-size: 11px; }
+.ncl-answers button > svg { margin-left: auto; flex-shrink: 0; }
+.ncl-answers button.is-correct { background: #e9f8ef; border-color: #4a9c6c; color: #13572e; }
+.ncl-answers button.is-wrong { background: #fff0ef; border-color: #cc756b; color: #882a24; }
+.ncl-demo-feedback { min-height: 108px; margin-top: 15px; background: #f1f5fc; border-radius: 10px; padding: 13px; font-size: 12px; line-height: 1.55; color: #405577; }
+.ncl-demo-feedback strong { display: block; color: #162d55; margin-bottom: 4px; }
+.ncl-demo-feedback button { display: flex; align-items: center; gap: 5px; color: #224fc5; font-weight: 800; margin-top: 6px; min-height: 25px; }
+.ncl-subject-section { background: #f4f7fc; border-block: 1px solid #e1e7f2; }
+.ncl-subjects { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+.ncl-subject { border: 1px solid #dbe4f1; border-radius: 15px; background: white; padding: 23px; min-width: 0; }
+.ncl-subject-icon { width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center; }
+.ncl-blue .ncl-subject-icon { background: #e9f1ff; color: #2e66d9; }
+.ncl-purple .ncl-subject-icon { background: #f0eaff; color: #7951c4; }
+.ncl-green .ncl-subject-icon { background: #e5f5eb; color: #268658; }
+.ncl-orange .ncl-subject-icon { background: #fff1e6; color: #b5682b; }
+.ncl-subject h3 { font: 800 1.45rem/1.1 "Bricolage Grotesque", system-ui, sans-serif; margin-top: 24px; }
+.ncl-subject p { margin-top: 10px; color: #536178; font-size: 13px; line-height: 1.6; }
+.ncl-small-print { font-size: 12px; color: #536178; margin-top: 18px; }
+.ncl-feature-head { display: flex; justify-content: space-between; gap: 25px; align-items: flex-end; }
+.ncl-feature-head .ncl-section-intro { max-width: 300px; margin-top: 0; }
+.ncl-features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 32px; margin-top: 32px; border-top: 1px solid #dce4f0; }
+.ncl-feature { padding: 23px 0; border-bottom: 1px solid #dce4f0; }
+.ncl-feature > svg { color: #315ed2; margin-bottom: 11px; }
+.ncl-pro-section { padding-block: 0 24px; }
+.ncl-pro-card { display: flex; align-items: center; justify-content: space-between; gap: 28px; overflow: hidden; padding: clamp(25px, 5vw, 58px); border-radius: 22px; color: white; background: radial-gradient(ellipse at 100% 0%, #2c4b93, transparent 70%), #101b33; }
+.ncl-pro-card h2 { margin-top: 12px; font-size: clamp(1.9rem, 4vw, 3rem); }
+.ncl-pro-card h2 span { color: #b5c9f8; font-weight: 600; }
+.ncl-pro-card p:not(.ncl-kicker) { margin-top: 14px; color: #d7e0f7; font-size: 14px; line-height: 1.6; }
+.ncl-pro-card .ncl-button { flex-shrink: 0; }
+.ncl-faq { display: grid; grid-template-columns: 1fr 1.6fr; gap: clamp(25px, 5vw, 65px); }
+.ncl-faq details { border-bottom: 1px solid #dce4f0; }
+.ncl-faq details:first-child { border-top: 1px solid #dce4f0; }
+.ncl-faq summary { display: flex; justify-content: space-between; align-items: center; gap: 15px; cursor: pointer; padding-block: 17px; font-size: 15px; font-weight: 700; list-style: none; }
+.ncl-faq summary::-webkit-details-marker { display: none; }
+.ncl-faq summary svg { flex-shrink: 0; color: #657ca7; }
+.ncl-faq details[open] summary svg { transform: rotate(180deg); }
+.ncl-faq details p { color: #536178; font-size: 14px; line-height: 1.65; padding-bottom: 18px; }
+.ncl-last { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 30px; color: #536178; font-size: 12px; }
+.ncl-last a { font-weight: 700; color: #224fc5; flex-shrink: 0; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 850px) {
+  .ncl-hero-grid, .ncl-practice-grid { grid-template-columns: 1fr; }
+  .ncl-hero-grid { padding-block: 53px 38px; }
+  .ncl-hero h1 { font-size: clamp(3.6rem, 11vw, 6.5rem); }
+  .ncl-launch-panel { width: 100%; max-width: 535px; }
+  .ncl-clock-cell b { font-size: clamp(2rem, 9vw, 3.6rem); }
+  .ncl-subjects { grid-template-columns: repeat(2, 1fr); }
+  .ncl-feature-head { display: block; }
+  .ncl-feature-head .ncl-section-intro { margin-top: 14px; max-width: 530px; }
+  .ncl-faq { grid-template-columns: 1fr; }
+}
+@media (max-width: 460px) {
+  .ncl-hero h1 { font-size: clamp(3rem, 12vw, 4rem); }
+  .ncl-hero-actions { align-items: flex-start; flex-direction: column; }
+  .ncl-hero-actions .ncl-button { width: 100%; }
+  .ncl-stats > div { padding-inline: 7px; }
+  .ncl-stats span { font-size: 10px; }
+  .ncl-subjects, .ncl-features { gap: 9px; }
+  .ncl-subject { padding: 16px 12px; }
+  .ncl-subject h3 { font-size: 1.22rem; }
+  .ncl-subject p { font-size: 12px; }
+  .ncl-features { grid-template-columns: 1fr; }
+  .ncl-pro-card { display: block; }
+  .ncl-pro-card .ncl-button { margin-top: 20px; width: 100%; }
+  .ncl-last { align-items: flex-start; flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) { .ncl-page * { transition: none !important; } }
+@supports (background-clip: text) {
+  .ncl-clock-cell b {
+    background: linear-gradient(170deg, #ffffff 20%, #c7d7fa 64%, #a1b1d1);
+    background-clip: text;
+    color: transparent;
+  }
+}

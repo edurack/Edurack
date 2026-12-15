@@ -25,6 +25,7 @@ import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MentorshipSessionsRouteImport } from './routes/mentorship-sessions'
 import { Route as MySessionsRouteImport } from './routes/my-sessions'
+import { Route as NcertLineByLineRouteImport } from './routes/ncert-line-by-line'
 import { Route as NotebookRouteImport } from './routes/notebook'
 import { Route as ProRouteImport } from './routes/pro'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -196,6 +197,11 @@ const MentorshipSessionsRoute = MentorshipSessionsRouteImport.update({
 const MySessionsRoute = MySessionsRouteImport.update({
   id: '/my-sessions',
   path: '/my-sessions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NcertLineByLineRoute = NcertLineByLineRouteImport.update({
+  id: '/ncert-line-by-line',
+  path: '/ncert-line-by-line',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotebookRoute = NotebookRouteImport.update({
@@ -695,6 +701,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/mentorship-sessions': typeof MentorshipSessionsRoute
   '/my-sessions': typeof MySessionsRoute
+  '/ncert-line-by-line': typeof NcertLineByLineRoute
   '/notebook': typeof NotebookRoute
   '/pro': typeof ProRoute
   '/profile': typeof ProfileRoute
@@ -805,6 +812,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/mentorship-sessions': typeof MentorshipSessionsRoute
   '/my-sessions': typeof MySessionsRoute
+  '/ncert-line-by-line': typeof NcertLineByLineRoute
   '/notebook': typeof NotebookRoute
   '/pro': typeof ProRoute
   '/profile': typeof ProfileRoute
@@ -916,6 +924,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/mentorship-sessions': typeof MentorshipSessionsRoute
   '/my-sessions': typeof MySessionsRoute
+  '/ncert-line-by-line': typeof NcertLineByLineRoute
   '/notebook': typeof NotebookRoute
   '/pro': typeof ProRoute
   '/profile': typeof ProfileRoute
@@ -1028,6 +1037,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/mentorship-sessions'
     | '/my-sessions'
+    | '/ncert-line-by-line'
     | '/notebook'
     | '/pro'
     | '/profile'
@@ -1138,6 +1148,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/mentorship-sessions'
     | '/my-sessions'
+    | '/ncert-line-by-line'
     | '/notebook'
     | '/pro'
     | '/profile'
@@ -1248,6 +1259,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/mentorship-sessions'
     | '/my-sessions'
+    | '/ncert-line-by-line'
     | '/notebook'
     | '/pro'
     | '/profile'
@@ -1359,6 +1371,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   MentorshipSessionsRoute: typeof MentorshipSessionsRoute
   MySessionsRoute: typeof MySessionsRoute
+  NcertLineByLineRoute: typeof NcertLineByLineRoute
   NotebookRoute: typeof NotebookRoute
   ProRoute: typeof ProRoute
   ProfileRoute: typeof ProfileRoute
@@ -1564,6 +1577,13 @@ declare module '@tanstack/react-router' {
       path: '/my-sessions'
       fullPath: '/my-sessions'
       preLoaderRoute: typeof MySessionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ncert-line-by-line': {
+      id: '/ncert-line-by-line'
+      path: '/ncert-line-by-line'
+      fullPath: '/ncert-line-by-line'
+      preLoaderRoute: typeof NcertLineByLineRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notebook': {
@@ -2241,6 +2261,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   MentorshipSessionsRoute: MentorshipSessionsRoute,
   MySessionsRoute: MySessionsRoute,
+  NcertLineByLineRoute: NcertLineByLineRoute,
   NotebookRoute: NotebookRoute,
   ProRoute: ProRoute,
   ProfileRoute: ProfileRoute,

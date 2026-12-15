@@ -96,6 +96,7 @@ export const NCERT_LAUNCH = {
   at: Date.parse("2027-01-01T00:00:00+05:30"),
   dateLabel: "1 Jan 2027",
   questionCount: "15,000+",
+  landingPath: "/ncert-line-by-line" as const,
   /** Where "open it" goes once it is live (same deep link the dashboard banner uses). */
   openPath: "/pyq" as const,
 } as const;

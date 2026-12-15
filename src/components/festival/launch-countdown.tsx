@@ -11,13 +11,15 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 export function useLaunchCountdown(): { left: Countdown | null; live: boolean } {
   const [state, setState] = useState<{ left: Countdown | null; live: boolean }>({ left: null, live: false });
   useEffect(() => {
+    let id: number | undefined;
     const tick = () => {
       const ms = NCERT_LAUNCH.at - Date.now();
       setState({ left: splitCountdown(ms), live: ms <= 0 });
+      if (ms <= 0 && id !== undefined) window.clearInterval(id);
+      return ms > 0;
     };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
+    if (tick()) id = window.setInterval(tick, 1000);
+    return () => { if (id !== undefined) window.clearInterval(id); };
   }, []);
   return state;
 }
@@ -60,11 +62,11 @@ export function addLaunchToCalendar(): void {
     "DTSTART;VALUE=DATE:20270101",
     "DTEND;VALUE=DATE:20270102",
     "SUMMARY:NCERT Line by Line launches on Edurack",
-    `DESCRIPTION:${NCERT_LAUNCH.questionCount} questions across every NCERT chapter\\, covering each and every topic. Open it on Edurack: ${SITE_URL}${NCERT_LAUNCH.openPath}`,
-    `URL:${SITE_URL}${NCERT_LAUNCH.openPath}`,
+    `DESCRIPTION:${NCERT_LAUNCH.questionCount} questions across every NCERT chapter\\, covering each and every topic. Open it on Edurack: ${SITE_URL}${NCERT_LAUNCH.landingPath}`,
+    `URL:${SITE_URL}${NCERT_LAUNCH.landingPath}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
-    "DESCRIPTION:NCERT Line by Line is live on Edurack",
+    "DESCRIPTION:Check NCERT Line by Line availability on Edurack",
     "TRIGGER:PT8H",
     "END:VALARM",
     "END:VEVENT",

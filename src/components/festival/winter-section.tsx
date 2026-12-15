@@ -62,8 +62,8 @@ function BaubleStage() {
         {live ? (
           <div className="text-center">
             <p className="xm-eyebrow">It is here</p>
-            <p className="xm-mega xm-chrome text-[clamp(2.2rem,8vw,4.2rem)] leading-none">Live now</p>
-            <Link to={NCERT_LAUNCH.openPath} search={{ ncert: true }} onClick={() => track("festival_cta_click", { theme: "christmas", from: "orb_live" })} className="xm-btn-glow mt-4">
+            <p className="xm-mega xm-chrome text-[clamp(2.2rem,8vw,4.2rem)] leading-none">Launch day</p>
+            <Link to={NCERT_LAUNCH.landingPath} onClick={() => track("festival_cta_click", { theme: "christmas", from: "orb_live" })} className="xm-btn-glow mt-4">
               Open NCERT Line by Line <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
@@ -161,6 +161,12 @@ export function WinterSaleSection({ settings }: { settings: FestivalSettings }) 
             <CalendarEvent className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
             Notify Me for Launch
           </button>
+        </div>
+
+        <div className="relative z-10 mt-6 text-center">
+          <Link to={NCERT_LAUNCH.landingPath} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-white/85 underline decoration-white/40 underline-offset-4 hover:text-white">
+            Explore NCERT Line by Line <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
         </div>
 
         <div className="mt-14 grid gap-10 text-center sm:mt-20 lg:grid-cols-3 lg:items-end lg:gap-8 lg:text-left">

@@ -86,6 +86,9 @@ export function WinterPopup({ open, close, settings }: { open: boolean; close: (
                 <CalendarEvent className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
                 Notify Me for Launch
               </button>
+              <Link to={NCERT_LAUNCH.landingPath} onClick={close} className="inline-flex min-h-11 items-center justify-center text-sm font-semibold text-white/85 underline underline-offset-4">
+                Explore NCERT Line by Line
+              </Link>
               <button type="button" onClick={close} className="min-h-11 px-4 text-sm font-medium text-white/50 transition hover:text-white/90">
                 Maybe later
               </button>

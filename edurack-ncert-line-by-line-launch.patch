@@ -1,0 +1,835 @@
+diff --git a/src/components/dashboard/ncert-banner.tsx b/src/components/dashboard/ncert-banner.tsx
+index a42454c..63b4bcf 100644
+--- a/src/components/dashboard/ncert-banner.tsx
++++ b/src/components/dashboard/ncert-banner.tsx
+@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen } from "lucide-react";
+ import { useAuth } from "@/lib/auth-context";
+ import { getNcertAccess } from "@/server-functions/ncert-line-practice";
+ import { cn } from "@/lib/utils";
++import { NCERT_LAUNCH } from "@/lib/festival";
+ 
+ export function NcertBanner({ className, isPro = false }: { className?: string; /** Pro students are told it will be free for them. */ isPro?: boolean }) {
+   const { user } = useAuth();
+@@ -52,8 +53,8 @@ export function NcertBanner({ className, isPro = false }: { className?: string;
+       {body}
+     </Link>
+   ) : (
+-    <div aria-label="NCERT Line by Line, coming soon" data-testid="ncert-banner" className={shell}>
++    <Link to={NCERT_LAUNCH.landingPath} aria-label="NCERT Line by Line launch details" data-testid="ncert-banner" className={cn(shell, "transition-colors hover:bg-violet-500/15 motion-reduce:transition-none")}>
+       {body}
+-    </div>
++    </Link>
+   );
+ }
+diff --git a/src/components/festival/festival-layer.tsx b/src/components/festival/festival-layer.tsx
+index 5394bed..20aaac2 100644
+--- a/src/components/festival/festival-layer.tsx
++++ b/src/components/festival/festival-layer.tsx
+@@ -35,7 +35,7 @@ function WinterTicker({ percent }: { percent: number }) {
+           Flat <b className="font-bold text-[#6aa5ff]">{percent}% off</b> {FESTIVAL_SALE.productName}
+         </span>
+         <span className="hidden text-white/60 md:inline">
+-          · {launched ? "NCERT Line by Line is live" : `NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}`}
++          · {launched ? "Explore NCERT Line by Line" : `NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}`}
+         </span>
+         {left && (
+           <span className="hidden tabular-nums text-white/50 min-[460px]:inline">
+diff --git a/src/components/festival/launch-countdown.tsx b/src/components/festival/launch-countdown.tsx
+index 30d6f0a..25685c2 100644
+--- a/src/components/festival/launch-countdown.tsx
++++ b/src/components/festival/launch-countdown.tsx
+@@ -11,13 +11,15 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
+ export function useLaunchCountdown(): { left: Countdown | null; live: boolean } {
+   const [state, setState] = useState<{ left: Countdown | null; live: boolean }>({ left: null, live: false });
+   useEffect(() => {
++    let id: number | undefined;
+     const tick = () => {
+       const ms = NCERT_LAUNCH.at - Date.now();
+       setState({ left: splitCountdown(ms), live: ms <= 0 });
++      if (ms <= 0 && id !== undefined) window.clearInterval(id);
++      return ms > 0;
+     };
+-    tick();
+-    const id = window.setInterval(tick, 1000);
+-    return () => window.clearInterval(id);
++    if (tick()) id = window.setInterval(tick, 1000);
++    return () => { if (id !== undefined) window.clearInterval(id); };
+   }, []);
+   return state;
+ }
+@@ -60,11 +62,11 @@ export function addLaunchToCalendar(): void {
+     "DTSTART;VALUE=DATE:20270101",
+     "DTEND;VALUE=DATE:20270102",
+     "SUMMARY:NCERT Line by Line launches on Edurack",
+-    `DESCRIPTION:${NCERT_LAUNCH.questionCount} questions across every NCERT chapter\\, covering each and every topic. Open it on Edurack: ${SITE_URL}${NCERT_LAUNCH.openPath}`,
+-    `URL:${SITE_URL}${NCERT_LAUNCH.openPath}`,
++    `DESCRIPTION:${NCERT_LAUNCH.questionCount} questions across every NCERT chapter\\, covering each and every topic. Open it on Edurack: ${SITE_URL}${NCERT_LAUNCH.landingPath}`,
++    `URL:${SITE_URL}${NCERT_LAUNCH.landingPath}`,
+     "BEGIN:VALARM",
+     "ACTION:DISPLAY",
+-    "DESCRIPTION:NCERT Line by Line is live on Edurack",
++    "DESCRIPTION:Check NCERT Line by Line availability on Edurack",
+     "TRIGGER:PT8H",
+     "END:VALARM",
+     "END:VEVENT",
+diff --git a/src/components/festival/winter-popup.tsx b/src/components/festival/winter-popup.tsx
+index 24ede67..6864d52 100644
+--- a/src/components/festival/winter-popup.tsx
++++ b/src/components/festival/winter-popup.tsx
+@@ -86,6 +86,9 @@ export function WinterPopup({ open, close, settings }: { open: boolean; close: (
+                 <CalendarEvent className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" />
+                 Notify Me for Launch
+               </button>
++              <Link to={NCERT_LAUNCH.landingPath} onClick={close} className="inline-flex min-h-11 items-center justify-center text-sm font-semibold text-white/85 underline underline-offset-4">
++                Explore NCERT Line by Line
++              </Link>
+               <button type="button" onClick={close} className="min-h-11 px-4 text-sm font-medium text-white/50 transition hover:text-white/90">
+                 Maybe later
+               </button>
+diff --git a/src/components/festival/winter-section.tsx b/src/components/festival/winter-section.tsx
+index 745fb44..a66fcc5 100644
+--- a/src/components/festival/winter-section.tsx
++++ b/src/components/festival/winter-section.tsx
+@@ -62,8 +62,8 @@ function BaubleStage() {
+         {live ? (
+           <div className="text-center">
+             <p className="xm-eyebrow">It is here</p>
+-            <p className="xm-mega xm-chrome text-[clamp(2.2rem,8vw,4.2rem)] leading-none">Live now</p>
+-            <Link to={NCERT_LAUNCH.openPath} search={{ ncert: true }} onClick={() => track("festival_cta_click", { theme: "christmas", from: "orb_live" })} className="xm-btn-glow mt-4">
++            <p className="xm-mega xm-chrome text-[clamp(2.2rem,8vw,4.2rem)] leading-none">Launch day</p>
++            <Link to={NCERT_LAUNCH.landingPath} onClick={() => track("festival_cta_click", { theme: "christmas", from: "orb_live" })} className="xm-btn-glow mt-4">
+               Open NCERT Line by Line <ArrowRight className="h-4 w-4" aria-hidden="true" />
+             </Link>
+           </div>
+@@ -163,6 +163,12 @@ export function WinterSaleSection({ settings }: { settings: FestivalSettings })
+           </button>
+         </div>
+ 
++        <div className="relative z-10 mt-6 text-center">
++          <Link to={NCERT_LAUNCH.landingPath} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-white/85 underline decoration-white/40 underline-offset-4 hover:text-white">
++            Explore NCERT Line by Line <ArrowRight className="h-4 w-4" aria-hidden="true" />
++          </Link>
++        </div>
++
+         <div className="mt-14 grid gap-10 text-center sm:mt-20 lg:grid-cols-3 lg:items-end lg:gap-8 lg:text-left">
+           <div className="order-2 lg:order-1">
+             <p className="xm-cap-label">Keywords</p>
+diff --git a/src/components/landing/site-chrome.tsx b/src/components/landing/site-chrome.tsx
+index 3d8c79f..4606a76 100644
+--- a/src/components/landing/site-chrome.tsx
++++ b/src/components/landing/site-chrome.tsx
+@@ -207,6 +207,7 @@ const footerColumns: { title: string; links: FooterLink[] }[] = [
+       { label: "Botany weightage", to: "/neet/chapter-wise-weightage/botany" },
+       { label: "Zoology weightage", to: "/neet/chapter-wise-weightage/zoology" },
+       { label: "PYQ practice", to: "/pyq" },
++      { label: "NCERT Line by Line", to: "/ncert-line-by-line" },
+       { label: "Paper analysis", to: "/neet/paper-analysis" },
+       { label: "Most repeated topics", to: "/neet/most-repeated-topics" },
+       { label: "Question of the day", to: "/neet/question-of-the-day" },
+diff --git a/src/components/ncert-launch/launch.css b/src/components/ncert-launch/launch.css
+new file mode 100644
+index 0000000..8274fe3
+--- /dev/null
++++ b/src/components/ncert-launch/launch.css
+@@ -0,0 +1,174 @@
++/* Isolated NCERT product landing styles — no changes to the rest of Edurack. */
++.ncl-page {
++  --ncl-ink: #111c31;
++  --ncl-muted: #536178;
++  --ncl-accent: #245ce5;
++  background: #fff;
++  color: var(--ncl-ink);
++  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
++}
++.ncl-page *, .ncl-page *::before, .ncl-page *::after { box-sizing: border-box; }
++.ncl-page a, .ncl-page button { -webkit-tap-highlight-color: transparent; }
++.ncl-page :is(a, button, summary):focus-visible { outline: 3px solid #6499ff; outline-offset: 4px; }
++.ncl-wrap { max-width: 1200px; padding-inline: clamp(20px, 4vw, 48px); margin-inline: auto; }
++.ncl-hero {
++  background: radial-gradient(ellipse at 90% 12%, #24366e 0, transparent 46%),
++    radial-gradient(ellipse at 10% 100%, #172c50 0, transparent 53%), #080e1c;
++  color: #f8faff;
++  position: relative;
++  overflow: hidden;
++}
++.ncl-hero::before {
++  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .42;
++  background-image: linear-gradient(#8aaaff19 1px, transparent 1px), linear-gradient(90deg, #8aaaff19 1px, transparent 1px);
++  background-size: 56px 56px;
++  mask-image: linear-gradient(90deg, transparent, #000);
++}
++.ncl-hero-grid {
++  position: relative; display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(30px, 5vw, 76px);
++  align-items: center; padding-block: clamp(52px, 8vw, 116px) 62px;
++}
++.ncl-kicker { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .07em; color: #aabfe9; }
++.ncl-hero h1 {
++  font-family: "Bricolage Grotesque", system-ui, sans-serif; font-size: clamp(3.7rem, 7.35vw, 6.9rem);
++  font-weight: 800; line-height: .91; letter-spacing: -.055em; margin: 25px 0;
++}
++.ncl-hero h1 span { font-size: .69em; font-weight: 600; letter-spacing: -.05em; color: #b8cdfc; }
++.ncl-hero-desc { max-width: 510px; font-size: clamp(15px, 1.6vw, 18px); line-height: 1.75; color: #c7d1e4; }
++.ncl-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 15px; margin-top: 28px; }
++.ncl-button {
++  min-height: 50px; display: inline-flex; justify-content: center; align-items: center; gap: 10px;
++  border-radius: 10px; padding: 12px 20px; text-decoration: none; font-size: 14px; line-height: 1.35;
++  font-weight: 700; transition: background .15s, box-shadow .15s; text-align: center; cursor: pointer;
++}
++.ncl-button svg { flex-shrink: 0; }
++.ncl-secondary { background: #ffffff0b; border: 1px solid #ffffff42; color: white; }
++.ncl-secondary:hover { background: #ffffff1a; }
++.ncl-primary { background: #2c64ed; color: #fff; box-shadow: 0 8px 24px #1246bf38; }
++.ncl-primary:hover { background: #204fc5; }
++.ncl-pro-note { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: #ccd9ed; }
++.ncl-pro-note svg { color: #85d1c1; }
++.ncl-launch-panel {
++  position: relative; min-width: 0; padding: clamp(19px, 3vw, 32px); border-radius: 25px;
++  border: 1px solid #a1baff42; background: radial-gradient(ellipse at 50% 0%, #35539980, transparent 56%), #111c32;
++  box-shadow: inset 0 1px 0 #d4e0ff3b, 0 24px 60px #0005; scroll-margin-top: 100px;
++}
++.ncl-launch-top { display: flex; justify-content: space-between; align-items: center; color: #b2c4ee; gap: 8px; }
++.ncl-status { font-size: 12px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
++.ncl-status > span { width: 8px; height: 8px; border-radius: 50%; background: #93b8ff; box-shadow: 0 0 14px #8bb4ff; }
++.ncl-clock-heading { margin-top: 29px; font: 700 clamp(1.35rem, 2.4vw, 1.8rem)/1.2 "Bricolage Grotesque", system-ui, sans-serif; }
++.ncl-clock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 25px; }
++.ncl-clock-cell { min-width: 0; text-align: center; padding: 7px 1px; }
++.ncl-clock-cell + .ncl-clock-cell { border-left: 1px solid #b7c9ff32; }
++.ncl-clock-cell b {
++  font: 800 clamp(2rem, 4.5vw, 3.6rem)/1 "Bricolage Grotesque", system-ui, sans-serif;
++  letter-spacing: -.04em; font-variant-numeric: tabular-nums; display: block;
++  color: #f3f6ff;
++}
++.ncl-clock-cell span { display: block; margin-top: 9px; font-size: clamp(9px, 1vw, 11px); letter-spacing: .04em; color: #c0ccea; }
++.ncl-date { margin: 23px 0; padding-top: 19px; border-top: 1px solid #a1baff30; font-size: 13px; color: #d2def5; text-align: center; }
++.ncl-release-date { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: clamp(20px, 3vw, 32px); font-weight: 800; margin-top: 24px; }
++.ncl-launch-panel .ncl-primary { width: 100%; }
++.ncl-access-message { margin-top: 11px; min-height: 1.2em; text-align: center; font-size: 12px; color: #c0cce4; line-height: 1.45; }
++.ncl-panel-link, .ncl-text-button { display: flex; gap: 7px; justify-content: center; align-items: center; color: #dce7ff; font-size: 13px; font-weight: 700; margin-top: 16px; min-height: 32px; width: 100%; }
++.ncl-panel-link:hover, .ncl-text-button:hover { text-decoration: underline; }
++.ncl-stats { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid #a1baff30; padding-block: 24px 30px; }
++.ncl-stats > div { display: flex; flex-direction: column; gap: 5px; padding: 0 20px; text-align: center; }
++.ncl-stats > div + div { border-left: 1px solid #a1baff30; }
++.ncl-stats strong { font: 800 clamp(1.6rem, 4vw, 2.7rem)/1.1 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.03em; }
++.ncl-stats span { font-size: 12px; color: #c6d2e7; line-height: 1.4; }
++.ncl-section { padding-block: clamp(56px, 8vw, 104px); }
++.ncl-section h2, .ncl-pro-card h2 { font: 800 clamp(2rem, 4.4vw, 3.5rem)/1.08 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.035em; }
++.ncl-section h2 span { color: #566a8f; font-weight: 600; }
++.ncl-section-intro { color: var(--ncl-muted); font-size: 15px; line-height: 1.7; max-width: 530px; margin-top: 16px; }
++.ncl-practice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(30px, 7vw, 90px); align-items: center; scroll-margin-top: 70px; }
++.ncl-steps { margin-top: 26px; display: grid; gap: 21px; }
++.ncl-steps > div { display: flex; align-items: flex-start; gap: 15px; }
++.ncl-steps > div > svg { box-sizing: content-box; width: 21px; height: 21px; flex-shrink: 0; padding: 10px; background: #eaf0ff; color: #2a59cf; border-radius: 11px; }
++.ncl-steps h3, .ncl-feature h3 { font-size: 16px; font-weight: 800; line-height: 1.35; }
++.ncl-steps p, .ncl-feature p { font-size: 14px; color: var(--ncl-muted); line-height: 1.6; margin-top: 5px; }
++.ncl-demo { border: 1px solid #d4dfef; border-radius: 20px; overflow: hidden; box-shadow: 0 16px 48px #213e7a12; background: white; }
++.ncl-demo-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; background: #f2f6fc; border-bottom: 1px solid #dbe3f0; padding: 15px 20px; }
++.ncl-demo-top > span { display: flex; align-items: center; gap: 7px; font-weight: 800; font-size: 13px; }
++.ncl-demo-top small { color: #596c8a; font-size: 11px; }
++.ncl-demo-body { padding: clamp(17px, 3vw, 28px); }
++.ncl-demo-crumb { color: #607397; font-size: 12px; line-height: 1.4; }
++.ncl-demo-question { margin-block: 16px; }
++.ncl-demo-question span { background: #e5f5ed; color: #17623f; border-radius: 6px; display: inline-block; padding: 3px 8px; font-size: 11px; font-weight: 800; }
++.ncl-demo-question p { margin-top: 9px; font-weight: 700; font-size: 17px; line-height: 1.5; }
++.ncl-answers { display: grid; gap: 8px; }
++.ncl-answers button { display: flex; align-items: center; gap: 10px; text-align: left; min-height: 44px; padding: 8px 12px; border: 1px solid #d9e0ed; border-radius: 9px; font-size: 13px; font-weight: 600; color: #25344f; }
++.ncl-answers button:hover { background: #f0f5ff; border-color: #96b4eb; }
++.ncl-option-letter { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 6px; background: #edf1f8; flex-shrink: 0; font-size: 11px; }
++.ncl-answers button > svg { margin-left: auto; flex-shrink: 0; }
++.ncl-answers button.is-correct { background: #e9f8ef; border-color: #4a9c6c; color: #13572e; }
++.ncl-answers button.is-wrong { background: #fff0ef; border-color: #cc756b; color: #882a24; }
++.ncl-demo-feedback { min-height: 108px; margin-top: 15px; background: #f1f5fc; border-radius: 10px; padding: 13px; font-size: 12px; line-height: 1.55; color: #405577; }
++.ncl-demo-feedback strong { display: block; color: #162d55; margin-bottom: 4px; }
++.ncl-demo-feedback button { display: flex; align-items: center; gap: 5px; color: #224fc5; font-weight: 800; margin-top: 6px; min-height: 25px; }
++.ncl-subject-section { background: #f4f7fc; border-block: 1px solid #e1e7f2; }
++.ncl-subjects { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
++.ncl-subject { border: 1px solid #dbe4f1; border-radius: 15px; background: white; padding: 23px; min-width: 0; }
++.ncl-subject-icon { width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center; }
++.ncl-blue .ncl-subject-icon { background: #e9f1ff; color: #2e66d9; }
++.ncl-purple .ncl-subject-icon { background: #f0eaff; color: #7951c4; }
++.ncl-green .ncl-subject-icon { background: #e5f5eb; color: #268658; }
++.ncl-orange .ncl-subject-icon { background: #fff1e6; color: #b5682b; }
++.ncl-subject h3 { font: 800 1.45rem/1.1 "Bricolage Grotesque", system-ui, sans-serif; margin-top: 24px; }
++.ncl-subject p { margin-top: 10px; color: #536178; font-size: 13px; line-height: 1.6; }
++.ncl-small-print { font-size: 12px; color: #536178; margin-top: 18px; }
++.ncl-feature-head { display: flex; justify-content: space-between; gap: 25px; align-items: flex-end; }
++.ncl-feature-head .ncl-section-intro { max-width: 300px; margin-top: 0; }
++.ncl-features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 32px; margin-top: 32px; border-top: 1px solid #dce4f0; }
++.ncl-feature { padding: 23px 0; border-bottom: 1px solid #dce4f0; }
++.ncl-feature > svg { color: #315ed2; margin-bottom: 11px; }
++.ncl-pro-section { padding-block: 0 24px; }
++.ncl-pro-card { display: flex; align-items: center; justify-content: space-between; gap: 28px; overflow: hidden; padding: clamp(25px, 5vw, 58px); border-radius: 22px; color: white; background: radial-gradient(ellipse at 100% 0%, #2c4b93, transparent 70%), #101b33; }
++.ncl-pro-card h2 { margin-top: 12px; font-size: clamp(1.9rem, 4vw, 3rem); }
++.ncl-pro-card h2 span { color: #b5c9f8; font-weight: 600; }
++.ncl-pro-card p:not(.ncl-kicker) { margin-top: 14px; color: #d7e0f7; font-size: 14px; line-height: 1.6; }
++.ncl-pro-card .ncl-button { flex-shrink: 0; }
++.ncl-faq { display: grid; grid-template-columns: 1fr 1.6fr; gap: clamp(25px, 5vw, 65px); }
++.ncl-faq details { border-bottom: 1px solid #dce4f0; }
++.ncl-faq details:first-child { border-top: 1px solid #dce4f0; }
++.ncl-faq summary { display: flex; justify-content: space-between; align-items: center; gap: 15px; cursor: pointer; padding-block: 17px; font-size: 15px; font-weight: 700; list-style: none; }
++.ncl-faq summary::-webkit-details-marker { display: none; }
++.ncl-faq summary svg { flex-shrink: 0; color: #657ca7; }
++.ncl-faq details[open] summary svg { transform: rotate(180deg); }
++.ncl-faq details p { color: #536178; font-size: 14px; line-height: 1.65; padding-bottom: 18px; }
++.ncl-last { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 30px; color: #536178; font-size: 12px; }
++.ncl-last a { font-weight: 700; color: #224fc5; flex-shrink: 0; text-decoration: underline; text-underline-offset: 3px; }
++@media (max-width: 850px) {
++  .ncl-hero-grid, .ncl-practice-grid { grid-template-columns: 1fr; }
++  .ncl-hero-grid { padding-block: 53px 38px; }
++  .ncl-hero h1 { font-size: clamp(3.6rem, 11vw, 6.5rem); }
++  .ncl-launch-panel { width: 100%; max-width: 535px; }
++  .ncl-clock-cell b { font-size: clamp(2rem, 9vw, 3.6rem); }
++  .ncl-subjects { grid-template-columns: repeat(2, 1fr); }
++  .ncl-feature-head { display: block; }
++  .ncl-feature-head .ncl-section-intro { margin-top: 14px; max-width: 530px; }
++  .ncl-faq { grid-template-columns: 1fr; }
++}
++@media (max-width: 460px) {
++  .ncl-hero h1 { font-size: clamp(3rem, 12vw, 4rem); }
++  .ncl-hero-actions { align-items: flex-start; flex-direction: column; }
++  .ncl-hero-actions .ncl-button { width: 100%; }
++  .ncl-stats > div { padding-inline: 7px; }
++  .ncl-stats span { font-size: 10px; }
++  .ncl-subjects, .ncl-features { gap: 9px; }
++  .ncl-subject { padding: 16px 12px; }
++  .ncl-subject h3 { font-size: 1.22rem; }
++  .ncl-subject p { font-size: 12px; }
++  .ncl-features { grid-template-columns: 1fr; }
++  .ncl-pro-card { display: block; }
++  .ncl-pro-card .ncl-button { margin-top: 20px; width: 100%; }
++  .ncl-last { align-items: flex-start; flex-direction: column; }
++}
++@media (prefers-reduced-motion: reduce) { .ncl-page * { transition: none !important; } }
++@supports (background-clip: text) {
++  .ncl-clock-cell b {
++    background: linear-gradient(170deg, #ffffff 20%, #c7d7fa 64%, #a1b1d1);
++    background-clip: text;
++    color: transparent;
++  }
++}
+diff --git a/src/lib/festival.ts b/src/lib/festival.ts
+index 92806bb..9f4fe2b 100644
+--- a/src/lib/festival.ts
++++ b/src/lib/festival.ts
+@@ -96,6 +96,7 @@ export const NCERT_LAUNCH = {
+   at: Date.parse("2027-01-01T00:00:00+05:30"),
+   dateLabel: "1 Jan 2027",
+   questionCount: "15,000+",
++  landingPath: "/ncert-line-by-line" as const,
+   /** Where "open it" goes once it is live (same deep link the dashboard banner uses). */
+   openPath: "/pyq" as const,
+ } as const;
+diff --git a/src/lib/sitemap-core.ts b/src/lib/sitemap-core.ts
+index 94d374f..5185115 100644
+--- a/src/lib/sitemap-core.ts
++++ b/src/lib/sitemap-core.ts
+@@ -32,6 +32,7 @@ export const staticRoutes: { path: string; lastmod: string; priority: number; ch
+   { path: "/", lastmod: "2026-11-02", priority: 1.0, changefreq: "weekly" },
+   { path: "/blog", lastmod: "2026-09-25", priority: 0.7, changefreq: "daily" },
+   { path: "/pyq", lastmod: "2026-10-11", priority: 0.9, changefreq: "weekly" },
++  { path: "/ncert-line-by-line", lastmod: "2026-12-16", priority: 0.9, changefreq: "weekly" },
+   { path: "/mentorship-sessions", lastmod: "2026-10-30", priority: 0.8, changefreq: "daily" },
+   { path: "/pro", lastmod: "2026-10-30", priority: 0.7, changefreq: "weekly" },
+   { path: "/free-resources", lastmod: "2026-10-15", priority: 0.8, changefreq: "weekly" },
+diff --git a/src/routeTree.gen.ts b/src/routeTree.gen.ts
+index cf749b1..8fd0a7d 100644
+--- a/src/routeTree.gen.ts
++++ b/src/routeTree.gen.ts
+@@ -25,6 +25,7 @@ import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
+ import { Route as LoginRouteImport } from './routes/login'
+ import { Route as MentorshipSessionsRouteImport } from './routes/mentorship-sessions'
+ import { Route as MySessionsRouteImport } from './routes/my-sessions'
++import { Route as NcertLineByLineRouteImport } from './routes/ncert-line-by-line'
+ import { Route as NotebookRouteImport } from './routes/notebook'
+ import { Route as ProRouteImport } from './routes/pro'
+ import { Route as ProfileRouteImport } from './routes/profile'
+@@ -198,6 +199,11 @@ const MySessionsRoute = MySessionsRouteImport.update({
+   path: '/my-sessions',
+   getParentRoute: () => rootRouteImport,
+ } as any)
++const NcertLineByLineRoute = NcertLineByLineRouteImport.update({
++  id: '/ncert-line-by-line',
++  path: '/ncert-line-by-line',
++  getParentRoute: () => rootRouteImport,
++} as any)
+ const NotebookRoute = NotebookRouteImport.update({
+   id: '/notebook',
+   path: '/notebook',
+@@ -695,6 +701,7 @@ export interface FileRoutesByFullPath {
+   '/login': typeof LoginRoute
+   '/mentorship-sessions': typeof MentorshipSessionsRoute
+   '/my-sessions': typeof MySessionsRoute
++  '/ncert-line-by-line': typeof NcertLineByLineRoute
+   '/notebook': typeof NotebookRoute
+   '/pro': typeof ProRoute
+   '/profile': typeof ProfileRoute
+@@ -805,6 +812,7 @@ export interface FileRoutesByTo {
+   '/login': typeof LoginRoute
+   '/mentorship-sessions': typeof MentorshipSessionsRoute
+   '/my-sessions': typeof MySessionsRoute
++  '/ncert-line-by-line': typeof NcertLineByLineRoute
+   '/notebook': typeof NotebookRoute
+   '/pro': typeof ProRoute
+   '/profile': typeof ProfileRoute
+@@ -916,6 +924,7 @@ export interface FileRoutesById {
+   '/login': typeof LoginRoute
+   '/mentorship-sessions': typeof MentorshipSessionsRoute
+   '/my-sessions': typeof MySessionsRoute
++  '/ncert-line-by-line': typeof NcertLineByLineRoute
+   '/notebook': typeof NotebookRoute
+   '/pro': typeof ProRoute
+   '/profile': typeof ProfileRoute
+@@ -1028,6 +1037,7 @@ export interface FileRouteTypes {
+     | '/login'
+     | '/mentorship-sessions'
+     | '/my-sessions'
++    | '/ncert-line-by-line'
+     | '/notebook'
+     | '/pro'
+     | '/profile'
+@@ -1138,6 +1148,7 @@ export interface FileRouteTypes {
+     | '/login'
+     | '/mentorship-sessions'
+     | '/my-sessions'
++    | '/ncert-line-by-line'
+     | '/notebook'
+     | '/pro'
+     | '/profile'
+@@ -1248,6 +1259,7 @@ export interface FileRouteTypes {
+     | '/login'
+     | '/mentorship-sessions'
+     | '/my-sessions'
++    | '/ncert-line-by-line'
+     | '/notebook'
+     | '/pro'
+     | '/profile'
+@@ -1359,6 +1371,7 @@ export interface RootRouteChildren {
+   LoginRoute: typeof LoginRoute
+   MentorshipSessionsRoute: typeof MentorshipSessionsRoute
+   MySessionsRoute: typeof MySessionsRoute
++  NcertLineByLineRoute: typeof NcertLineByLineRoute
+   NotebookRoute: typeof NotebookRoute
+   ProRoute: typeof ProRoute
+   ProfileRoute: typeof ProfileRoute
+@@ -1566,6 +1579,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof MySessionsRouteImport
+       parentRoute: typeof rootRouteImport
+     }
++    '/ncert-line-by-line': {
++      id: '/ncert-line-by-line'
++      path: '/ncert-line-by-line'
++      fullPath: '/ncert-line-by-line'
++      preLoaderRoute: typeof NcertLineByLineRouteImport
++      parentRoute: typeof rootRouteImport
++    }
+     '/notebook': {
+       id: '/notebook'
+       path: '/notebook'
+@@ -2241,6 +2261,7 @@ const rootRouteChildren: RootRouteChildren = {
+   LoginRoute: LoginRoute,
+   MentorshipSessionsRoute: MentorshipSessionsRoute,
+   MySessionsRoute: MySessionsRoute,
++  NcertLineByLineRoute: NcertLineByLineRoute,
+   NotebookRoute: NotebookRoute,
+   ProRoute: ProRoute,
+   ProfileRoute: ProfileRoute,
+diff --git a/src/routes/index.tsx b/src/routes/index.tsx
+index 10de485..bdaa9c5 100644
+--- a/src/routes/index.tsx
++++ b/src/routes/index.tsx
+@@ -1084,7 +1084,7 @@ function FinalCta() {
+ type FooterLink = { label: string; to: string };
+ const footerColumns: { title: string; links: FooterLink[] }[] = [
+   { title: "Product", links: [{ label: "About us", to: "/about" }, { label: "CBT Simulator", to: "/simulator/live" }, { label: "Dashboard", to: "/dashboard" }, { label: "Mentorship sessions", to: "/mentorship-sessions" }, { label: "Edurack Pro", to: "/pro" }, { label: "Become a mentor", to: "/join-mentor" }, { label: "Internships", to: "/join-intern" }, { label: "Blog", to: "/blog" }, { label: "Free resources", to: "/free-resources" }] },
+-  { title: "NEET guides", links: [{ label: "Chapter-wise weightage", to: "/neet/chapter-wise-weightage" }, { label: "Physics weightage", to: "/neet/chapter-wise-weightage/physics" }, { label: "Chemistry weightage", to: "/neet/chapter-wise-weightage/chemistry" }, { label: "Botany weightage", to: "/neet/chapter-wise-weightage/botany" }, { label: "Zoology weightage", to: "/neet/chapter-wise-weightage/zoology" }, { label: "PYQ practice", to: "/pyq" }] },
++  { title: "NEET guides", links: [{ label: "Chapter-wise weightage", to: "/neet/chapter-wise-weightage" }, { label: "Physics weightage", to: "/neet/chapter-wise-weightage/physics" }, { label: "Chemistry weightage", to: "/neet/chapter-wise-weightage/chemistry" }, { label: "Botany weightage", to: "/neet/chapter-wise-weightage/botany" }, { label: "Zoology weightage", to: "/neet/chapter-wise-weightage/zoology" }, { label: "PYQ practice", to: "/pyq" }, { label: "NCERT Line by Line", to: "/ncert-line-by-line" }] },
+   { title: "JEE guides", links: [{ label: "JEE Main 2027 hub", to: "/jee-main-2027" }, { label: "Chapter-wise weightage", to: "/jee/chapter-wise-weightage" }, { label: "Physics weightage", to: "/jee/chapter-wise-weightage/physics" }, { label: "Chemistry weightage", to: "/jee/chapter-wise-weightage/chemistry" }, { label: "Maths weightage", to: "/jee/chapter-wise-weightage/maths" }, { label: "JEE syllabus 2026", to: "/jee/syllabus" }, { label: "Paper analysis", to: "/jee/paper-analysis" }, { label: "High-weightage chapters", to: "/jee/high-weightage-chapters" }, { label: "Most repeated concepts", to: "/jee/most-repeated-concepts" }, { label: "PYQ practice", to: "/pyq" }] },
+   { title: "Help", links: [{ label: "FAQ", to: "/faq" }, { label: "Help centre", to: "/help" }, { label: "Contact us", to: "/contact" }, { label: "Verify certificate", to: "/verify" }] },
+   { title: "Legal", links: [{ label: "Terms", to: "/legal/terms" }, { label: "Privacy", to: "/legal/privacy" }, { label: "Refund", to: "/legal/refund" }] },
+diff --git a/src/routes/ncert-line-by-line.tsx b/src/routes/ncert-line-by-line.tsx
+new file mode 100644
+index 0000000..b84c106
+--- /dev/null
++++ b/src/routes/ncert-line-by-line.tsx
+@@ -0,0 +1,263 @@
++import { createFileRoute, Link } from "@tanstack/react-router";
++import { useEffect, useState } from "react";
++import {
++  IconArrowRight, IconAtom, IconBook2, IconCalendarEvent, IconChartBar,
++  IconCheck, IconChevronDown, IconDna2, IconFlask, IconLeaf, IconListDetails,
++  IconRefresh, IconTargetArrow, IconX,
++} from "@tabler/icons-react";
++import { SiteHeader, SiteFooter } from "@/components/landing/site-chrome";
++import { addLaunchToCalendar, useLaunchCountdown } from "@/components/festival/launch-countdown";
++import { useAuth } from "@/lib/auth-context";
++import { NCERT_LAUNCH } from "@/lib/festival";
++import { breadcrumbJsonLd, pageHead } from "@/lib/seo";
++import { getNcertAccess } from "@/server-functions/ncert-line-practice";
++import launchCss from "@/components/ncert-launch/launch.css?url";
++
++const PATH = "/ncert-line-by-line";
++const TITLE = "NCERT Line by Line for NEET";
++const DESCRIPTION = "Explore Edurack's NCERT-based Class 11 and 12 question bank. Practise chapter by chapter, filter by difficulty, review solutions and track your progress.";
++
++export const Route = createFileRoute("/ncert-line-by-line")({
++  head: () => {
++    const seo = pageHead({
++      title: TITLE,
++      description: DESCRIPTION,
++      path: PATH,
++      image: "/og-christmas-ncert-launch.jpg",
++      jsonLd: breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: TITLE, path: PATH }]),
++    });
++    return { ...seo, links: [...seo.links, { rel: "stylesheet", href: launchCss }] };
++  },
++  component: NcertLaunchPage,
++});
++
++type Access = { uid: string; enabled: boolean; mode?: "beta" | "live"; error?: boolean };
++
++/** The release clock is informational. The existing authenticated server check remains the access authority. */
++function LaunchPanel() {
++  const { left, live: launchDatePassed } = useLaunchCountdown();
++  const { user, loading } = useAuth();
++  const [access, setAccess] = useState<Access | null>(null);
++  const [check, setCheck] = useState(0);
++  const [calendarAdded, setCalendarAdded] = useState(false);
++
++  useEffect(() => {
++    if (!user) return;
++    let cancelled = false;
++    setAccess(null);
++    (async () => {
++      try {
++        const result = await getNcertAccess({ data: { token: await user.getIdToken() } });
++        if (!cancelled) setAccess({ uid: user.uid, ...result });
++      } catch {
++        if (!cancelled) setAccess({ uid: user.uid, enabled: false, error: true });
++      }
++    })();
++    return () => { cancelled = true; };
++  }, [user, launchDatePassed, check]);
++
++  const currentAccess = user && access?.uid === user.uid ? access : null;
++  const allowed = currentAccess?.enabled === true;
++  const checking = loading || (!!user && !currentAccess);
++  const clock = [
++    [left?.d, "Days"], [left?.h, "Hours"], [left?.m, "Minutes"], [left?.s, "Seconds"],
++  ] as const;
++
++  return (
++    <div className="ncl-launch-panel" id="launch">
++      <div className="ncl-launch-top">
++        <span className="ncl-status"><span aria-hidden="true" />{currentAccess?.mode === "live" && allowed ? "Available now" : allowed ? "Early access" : launchDatePassed ? "Launch date reached" : "Launching soon"}</span>
++        <IconCalendarEvent size={22} aria-hidden="true" />
++      </div>
++      <p className="ncl-clock-heading">{launchDatePassed ? "The next chapter starts here." : "The countdown is on."}</p>
++      {!launchDatePassed ? (
++        <div className="ncl-clock" role="timer" aria-label="Time until the scheduled NCERT Line by Line launch">
++          {clock.map(([value, label]) => (
++            <div className="ncl-clock-cell" key={label}>
++              <b>{value === undefined ? "––" : String(value).padStart(2, "0")}</b>
++              <span>{label}</span>
++            </div>
++          ))}
++        </div>
++      ) : (
++        <div className="ncl-release-date"><IconCalendarEvent aria-hidden="true" /> {NCERT_LAUNCH.dateLabel}</div>
++      )}
++      <p className="ncl-date"><time dateTime={new Date(NCERT_LAUNCH.at).toISOString()}>{NCERT_LAUNCH.dateLabel} · 12:00 AM IST</time></p>
++
++      {allowed ? (
++        <Link to={NCERT_LAUNCH.openPath} search={{ ncert: true }} className="ncl-button ncl-primary">
++          {currentAccess?.mode === "beta" ? "Open early access" : "Start practising"} <IconArrowRight size={19} aria-hidden="true" />
++        </Link>
++      ) : !launchDatePassed ? (
++        <button type="button" onClick={() => { addLaunchToCalendar(); setCalendarAdded(true); }} className="ncl-button ncl-primary">
++          <IconCalendarEvent size={19} aria-hidden="true" /> Add launch to calendar
++        </button>
++      ) : checking ? (
++        <p className="ncl-access-message" role="status">Checking access…</p>
++      ) : !user ? (
++        <Link to="/auth" search={{ tab: "signin", redirect: PATH }} className="ncl-button ncl-primary">
++          Sign in to check access <IconArrowRight size={19} aria-hidden="true" />
++        </Link>
++      ) : (
++        <>
++          <p className="ncl-access-message" role="status">{currentAccess?.error ? "We couldn't verify access. Please try again." : "The rollout is not open to your account yet."}</p>
++          <button type="button" className="ncl-button ncl-primary" onClick={() => setCheck((n) => n + 1)}><IconRefresh size={19} aria-hidden="true" /> Check again</button>
++        </>
++      )}
++      {!launchDatePassed && !allowed && (
++        <p className="ncl-access-message" role="status">{calendarAdded ? "Open the downloaded calendar file to save your reminder." : "Save the date in your own calendar."}</p>
++      )}
++      {!launchDatePassed && !loading && !user && (
++        <Link to="/auth" search={{ tab: "signin", redirect: PATH }} className="ncl-panel-link">Have early access? Sign in <IconArrowRight size={16} aria-hidden="true" /></Link>
++      )}
++      {!launchDatePassed && user && currentAccess?.error && (
++        <button type="button" className="ncl-text-button" onClick={() => setCheck((n) => n + 1)}>Retry access check</button>
++      )}
++      <Link to="/pro" className="ncl-panel-link">Explore Edurack Pro <IconArrowRight size={16} aria-hidden="true" /></Link>
++    </div>
++  );
++}
++
++const subjects = [
++  { name: "Physics", icon: IconAtom, accent: "blue", description: "Principles, formulas and numerical application." },
++  { name: "Chemistry", icon: IconFlask, accent: "purple", description: "Reactions, chemical concepts and factual recall." },
++  { name: "Botany", icon: IconLeaf, accent: "green", description: "Plant biology, structures and life processes." },
++  { name: "Zoology", icon: IconDna2, accent: "orange", description: "Human physiology, animal biology and more." },
++];
++
++const features = [
++  { icon: IconListDetails, title: "Practice by topic", description: "Study a single NCERT topic or practise the available questions from an entire chapter." },
++  { icon: IconTargetArrow, title: "Choose your difficulty", description: "Filter Easy, Medium or Hard questions and hide attempted ones to focus your practice." },
++  { icon: IconBook2, title: "Learn from every answer", description: "Get immediate feedback and review the solution. Reveal the answer when you're stuck." },
++  { icon: IconChartBar, title: "See your real progress", description: "Follow your solved-question counts across subjects, chapters and topics, separately from PYQs." },
++];
++
++const faqs = [
++  { q: "Is this a replacement for NCERT textbooks?", a: "No. Read your textbooks first, then use Edurack to practise and assess your understanding." },
++  { q: "Which classes and subjects does it cover?", a: "Class 11 and 12, with Physics, Chemistry, Botany and Zoology. Available chapters, topics and questions depend on the released content." },
++  { q: "How is this different from PYQ practice?", a: "NCERT Line by Line has a dedicated question bank and independent progress tracking. PYQs help you understand actual exam questions; NCERT practice helps strengthen textbook concepts." },
++  { q: "Is it included with Edurack Pro?", a: "The feature is planned to be included for Edurack Pro students at no additional cost. Your existing account is all you need once access is enabled." },
++  { q: "How can I access it?", a: "Sign in and open the NCERT Line by Line section from your dashboard or this page. Early access may be limited; availability depends on the rollout." },
++];
++
++const answers = ["Ribosome", "Mitochondrion", "Golgi apparatus", "Lysosome"];
++
++/** A standalone example, not a live bank question; never touches student progress or access controls. */
++function PracticePreview() {
++  const [selected, setSelected] = useState<number | null>(null);
++  const correct = selected === 1;
++  return (
++    <div className="ncl-demo" aria-label="Interactive sample question">
++      <div className="ncl-demo-top">
++        <span><IconBook2 size={19} aria-hidden="true" /> Practice preview</span>
++        <small>Sample question</small>
++      </div>
++      <div className="ncl-demo-body">
++        <p className="ncl-demo-crumb">Botany / Cell: The Unit of Life</p>
++        <div className="ncl-demo-question"><span>Easy</span><p>Which organelle is the primary site of aerobic respiration in a eukaryotic cell?</p></div>
++        <div className="ncl-answers" role="group" aria-label="Choose an answer">
++          {answers.map((answer, index) => (
++            <button key={answer} type="button" aria-pressed={selected === index}
++              className={selected === index ? (correct ? "is-correct" : "is-wrong") : ""}
++              onClick={() => setSelected(index)}>
++              <span className="ncl-option-letter">{String.fromCharCode(65 + index)}</span>{answer}
++              {selected === index && (correct ? <IconCheck size={18} aria-hidden="true" /> : <IconX size={18} aria-hidden="true" />)}
++            </button>
++          ))}
++        </div>
++        <div className="ncl-demo-feedback" aria-live="polite">
++          {selected === null ? <p>Choose an option to see instant feedback.</p> : (
++            <>
++              <strong>{correct ? "Correct — well done." : "Not quite. Here's why."}</strong>
++              <p>Mitochondria carry out the major stages of aerobic respiration and produce most of the cell's ATP.</p>
++              <button type="button" onClick={() => setSelected(null)}><IconRefresh size={15} aria-hidden="true" /> Try again</button>
++            </>
++          )}
++        </div>
++      </div>
++    </div>
++  );
++}
++
++function NcertLaunchPage() {
++  return (
++    <div className="min-h-screen bg-background">
++      <SiteHeader />
++      <main className="ncl-page">
++        <section className="ncl-hero" aria-labelledby="ncert-heading">
++          <div className="ncl-wrap ncl-hero-grid">
++            <div className="ncl-hero-copy">
++              <p className="ncl-kicker"><IconBook2 size={18} aria-hidden="true" /> Edurack / NEET preparation</p>
++              <h1 id="ncert-heading">NCERT<br /><span>Line by Line.</span></h1>
++              <p className="ncl-hero-desc">Turn every chapter you read into concepts you can actually recall. A dedicated NCERT-based practice experience, built for your NEET journey.</p>
++              <div className="ncl-hero-actions">
++                <a href="#practice-preview" className="ncl-button ncl-secondary">Try a sample question <IconArrowRight size={18} aria-hidden="true" /></a>
++                <span className="ncl-pro-note"><IconCheck size={17} aria-hidden="true" /> Included for Pro students at rollout</span>
++              </div>
++            </div>
++            <LaunchPanel />
++          </div>
++          <div className="ncl-wrap ncl-stats">
++            <div><strong>{NCERT_LAUNCH.questionCount}</strong><span>Planned questions</span></div>
++            <div><strong>11 &amp; 12</strong><span>Class levels</span></div>
++            <div><strong>4</strong><span>Subject categories</span></div>
++          </div>
++        </section>
++
++        <section className="ncl-wrap ncl-section ncl-practice-grid" id="practice-preview">
++          <div>
++            <h2>Read it. Recall it.<br /> <span>Really understand it.</span></h2>
++            <p className="ncl-section-intro">Reading NCERT is the first step. Practising what you've read helps reveal gaps before they become mistakes in a test.</p>
++            <div className="ncl-steps">
++              <div><IconBook2 aria-hidden="true" /><div><h3>Read a topic from NCERT</h3><p>Start with your textbook and understand the underlying concept.</p></div></div>
++              <div><IconTargetArrow aria-hidden="true" /><div><h3>Practise that exact topic</h3><p>Choose a chapter, select a topic and attempt questions at your own pace.</p></div></div>
++              <div><IconChartBar aria-hidden="true" /><div><h3>Review and improve</h3><p>Go through solutions and use your progress to guide revision.</p></div></div>
++            </div>
++          </div>
++          <PracticePreview />
++        </section>
++
++        <section className="ncl-subject-section" aria-labelledby="ncl-subject-heading">
++          <div className="ncl-wrap ncl-section">
++            <h2 id="ncl-subject-heading">Your NCERT syllabus.<br /><span>One dedicated practice bank.</span></h2>
++            <p className="ncl-section-intro">Class 11 and 12, organised chapter by chapter and topic by topic.</p>
++            <div className="ncl-subjects">
++              {subjects.map(({ name, icon: Icon, accent, description }) => (
++                <article key={name} className={`ncl-subject ncl-${accent}`}>
++                  <div className="ncl-subject-icon"><Icon size={33} stroke={1.5} aria-hidden="true" /></div>
++                  <h3>{name}</h3><p>{description}</p>
++                </article>
++              ))}
++            </div>
++            <p className="ncl-small-print">Chapter and topic availability depends on content released on Edurack.</p>
++          </div>
++        </section>
++
++        <section className="ncl-wrap ncl-section" aria-labelledby="ncl-features">
++          <div className="ncl-feature-head"><h2 id="ncl-features">Built for focused practice.</h2><p className="ncl-section-intro">Less searching for questions. More time understanding them.</p></div>
++          <div className="ncl-features">
++            {features.map(({ icon: Icon, title, description }) => (
++              <article key={title} className="ncl-feature"><Icon size={25} stroke={1.7} aria-hidden="true" /><h3>{title}</h3><p>{description}</p></article>
++            ))}
++          </div>
++        </section>
++
++        <section className="ncl-wrap ncl-pro-section">
++          <div className="ncl-pro-card">
++            <div><p className="ncl-kicker">Edurack Pro</p><h2>More practice.<br /><span>No additional cost for Pro.</span></h2><p>NCERT Line by Line is planned to be included with Pro when the feature rolls out.</p></div>
++            <Link to="/pro" className="ncl-button ncl-primary">Explore Pro <IconArrowRight size={19} aria-hidden="true" /></Link>
++          </div>
++        </section>
++
++        <section className="ncl-wrap ncl-section ncl-faq" aria-labelledby="ncl-faq-heading">
++          <div><h2 id="ncl-faq-heading">Good to know.</h2><p className="ncl-section-intro">Everything you need before you start.</p></div>
++          <div>
++            {faqs.map(({ q, a }) => <details key={q}><summary>{q}<IconChevronDown size={20} aria-hidden="true" /></summary><p>{a}</p></details>)}
++          </div>
++        </section>
++        <div className="ncl-wrap ncl-last"><p>Edurack is an independent exam preparation platform, not affiliated with or endorsed by NCERT.</p><a href="#launch">Back to launch countdown ↑</a></div>
++      </main>
++      <SiteFooter />
++    </div>
++  );
++}
+diff --git a/src/routes/pyq.tsx b/src/routes/pyq.tsx
+index 2c63f00..c25bf83 100644
+--- a/src/routes/pyq.tsx
++++ b/src/routes/pyq.tsx
+@@ -13,6 +13,7 @@ import { getNcertAccess } from "@/server-functions/ncert-line-practice";
+ import type { PyqTree } from "@/lib/pyq-types";
+ import { EXAM_KEYS, EXAM_LABELS } from "@/lib/admin-types";
+ import { cn } from "@/lib/utils";
++import { NCERT_LAUNCH } from "@/lib/festival";
+ import { Link } from "@tanstack/react-router";
+ import { BookMarked, BookOpen, Sparkles, Timer } from "lucide-react";
+ import { getDrillAccess } from "@/server-functions/pro";
+@@ -86,23 +87,24 @@ function PyqPage() {
+   }, [user]);
+ 
+   // Whether THIS student can open NCERT Line by Line yet (Coming soon vs. live). Guests always see it as coming soon.
+-  const [ncertAccess, setNcertAccess] = useState<{ enabled: boolean; mode: "beta" | "live" } | null>(null);
++  const [ncertAccess, setNcertAccess] = useState<{ uid: string; enabled: boolean; mode?: "beta" | "live" } | null>(null);
+   useEffect(() => {
+     if (!user) return;
+     let cancelled = false;
+     (async () => {
+       try {
+         const a = await getNcertAccess({ data: { token: await user.getIdToken() } });
+-        if (!cancelled) setNcertAccess(a);
++        if (!cancelled) setNcertAccess({ uid: user.uid, ...a });
+       } catch {
+-        /* treat as not yet available */
++        if (!cancelled) setNcertAccess({ uid: user.uid, enabled: false });
+       }
+     })();
+     return () => {
+       cancelled = true;
+     };
+   }, [user]);
+-  const ncertEnabled = Boolean(ncertAccess?.enabled);
++  const checkedNcertAccess = user && ncertAccess?.uid === user.uid ? ncertAccess : null;
++  const ncertEnabled = Boolean(checkedNcertAccess?.enabled);
+ 
+   // Logged out is fine: guests get the browse tree and a few free questions.
+   const guest = !loading && !user;
+@@ -112,11 +114,18 @@ function PyqPage() {
+     if (guest && needsAccount) navigate({ to: "/auth", search: { tab: "signin" } });
+   }, [guest, needsAccount, navigate]);
+ 
++  // Old blog/calendar deep links still work: guests and accounts without access land on
++  // the public feature overview instead of silently falling back to unrelated PYQs.
++  const redirectToNcertLaunch = Boolean(search.ncert && !loading && (guest || (checkedNcertAccess && !ncertEnabled)));
++  useEffect(() => {
++    if (redirectToNcertLaunch) navigate({ to: NCERT_LAUNCH.landingPath, replace: true });
++  }, [redirectToNcertLaunch, navigate]);
++
+   // Load on mount and again whenever practice mode flips, so the progress bars
+   // reflect what the student just solved. The old tree stays on screen while
+   // it refreshes (no skeleton flash).
+   useEffect(() => {
+-    if (loading) return;
++    if (loading || search.ncert) return;
+     let cancelled = false;
+     (async () => {
+       try {
+@@ -134,14 +143,14 @@ function PyqPage() {
+     return () => {
+       cancelled = true;
+     };
+-  }, [user, loading, search.practice, search.exam]);
++  }, [user, loading, search.practice, search.exam, search.ncert]);
+ 
+   function go(next: PyqNav) {
+     navigate({ search: { exam: search.exam, subject: next.subject, chapter: next.chapter, topic: next.topic, practice: next.practice, fresh: next.fresh } });
+     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+   }
+ 
+-  if (loading || (guest && needsAccount)) {
++  if (loading || (guest && needsAccount) || redirectToNcertLaunch || (search.ncert && !ncertEnabled)) {
+     return (
+       <div className="flex min-h-screen items-center justify-center">
+         <Loader2 className="h-6 w-6 animate-spin text-foreground/40" />
+@@ -248,6 +257,13 @@ function PyqPage() {
+                 </div>
+               </div>
+             )}
++            {guest && !search.subject && (
++              <Link to={NCERT_LAUNCH.landingPath} className="clay-inset mb-4 flex items-center gap-3 rounded-2xl px-4 py-3 text-left">
++                <BookOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden />
++                <span className="min-w-0 flex-1"><span className="block text-sm font-bold">NCERT Line by Line</span><span className="block text-xs text-foreground/70">Explore the launch and try a sample question</span></span>
++                <span className="shrink-0 text-xs font-bold text-primary">Explore →</span>
++              </Link>
++            )}
+             <PyqBrowser
+               tree={tree}
+               subject={search.subject}
+@@ -277,13 +293,10 @@ function PyqPage() {
+             {!guest && !search.subject && (
+               <button
+                 type="button"
+-                onClick={() => ncertEnabled && navigate({ search: { exam: search.exam, ncert: true } })}
+-                disabled={!ncertEnabled}
+-                aria-disabled={!ncertEnabled}
+-                className={cn(
+-                  "clay-inset flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-3 text-left transition-opacity",
+-                  !ncertEnabled && "cursor-default opacity-80",
+-                )}
++                onClick={() => ncertEnabled
++                  ? navigate({ search: { exam: search.exam, ncert: true } })
++                  : navigate({ to: NCERT_LAUNCH.landingPath })}
++                className="clay-inset flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-3 text-left transition-colors hover:bg-foreground/5"
+               >
+                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--sky-soft)]"><BookOpen className="h-[18px] w-[18px] text-[var(--sky-deep)]" aria-hidden /></span>
+                 <span className="min-w-0 flex-1">
+@@ -291,7 +304,7 @@ function PyqPage() {
+                   <span className="block truncate text-xs text-foreground/70">Topic-by-topic questions, straight from NCERT</span>
+                 </span>
+                 <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide", ncertEnabled ? "bg-emerald-100 text-emerald-800" : "bg-foreground/10 text-foreground/50")}>
+-                  {ncertEnabled ? (ncertAccess?.mode === "beta" ? "Beta access" : "Live") : "Coming soon"}
++                  {ncertEnabled ? (checkedNcertAccess?.mode === "beta" ? "Beta access" : "Live") : "Coming soon"}
+                 </span>
+               </button>
+             )}

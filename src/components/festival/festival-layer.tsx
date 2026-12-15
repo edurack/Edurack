@@ -35,7 +35,7 @@ function WinterTicker({ percent }: { percent: number }) {
           Flat <b className="font-bold text-[#6aa5ff]">{percent}% off</b> {FESTIVAL_SALE.productName}
         </span>
         <span className="hidden text-white/60 md:inline">
-          · {launched ? "NCERT Line by Line is live" : `NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}`}
+          · {launched ? "Explore NCERT Line by Line" : `NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}`}
         </span>
         {left && (
           <span className="hidden tabular-nums text-white/50 min-[460px]:inline">

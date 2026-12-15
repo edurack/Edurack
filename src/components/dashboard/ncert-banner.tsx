@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getNcertAccess } from "@/server-functions/ncert-line-practice";
 import { cn } from "@/lib/utils";
+import { NCERT_LAUNCH } from "@/lib/festival";
 
 export function NcertBanner({ className, isPro = false }: { className?: string; /** Pro students are told it will be free for them. */ isPro?: boolean }) {
   const { user } = useAuth();
@@ -52,8 +53,8 @@ export function NcertBanner({ className, isPro = false }: { className?: string; 
       {body}
     </Link>
   ) : (
-    <div aria-label="NCERT Line by Line, coming soon" data-testid="ncert-banner" className={shell}>
+    <Link to={NCERT_LAUNCH.landingPath} aria-label="NCERT Line by Line launch details" data-testid="ncert-banner" className={cn(shell, "transition-colors hover:bg-violet-500/15 motion-reduce:transition-none")}>
       {body}
-    </div>
+    </Link>
   );
 }

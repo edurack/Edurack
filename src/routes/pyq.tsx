@@ -13,6 +13,7 @@ import { getNcertAccess } from "@/server-functions/ncert-line-practice";
 import type { PyqTree } from "@/lib/pyq-types";
 import { EXAM_KEYS, EXAM_LABELS } from "@/lib/admin-types";
 import { cn } from "@/lib/utils";
+import { NCERT_LAUNCH } from "@/lib/festival";
 import { Link } from "@tanstack/react-router";
 import { BookMarked, BookOpen, Sparkles, Timer } from "lucide-react";
 import { getDrillAccess } from "@/server-functions/pro";
@@ -86,23 +87,24 @@ function PyqPage() {
   }, [user]);
 
   // Whether THIS student can open NCERT Line by Line yet (Coming soon vs. live). Guests always see it as coming soon.
-  const [ncertAccess, setNcertAccess] = useState<{ enabled: boolean; mode: "beta" | "live" } | null>(null);
+  const [ncertAccess, setNcertAccess] = useState<{ uid: string; enabled: boolean; mode?: "beta" | "live" } | null>(null);
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     (async () => {
       try {
         const a = await getNcertAccess({ data: { token: await user.getIdToken() } });
-        if (!cancelled) setNcertAccess(a);
+        if (!cancelled) setNcertAccess({ uid: user.uid, ...a });
       } catch {
-        /* treat as not yet available */
+        if (!cancelled) setNcertAccess({ uid: user.uid, enabled: false });
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [user]);
-  const ncertEnabled = Boolean(ncertAccess?.enabled);
+  const checkedNcertAccess = user && ncertAccess?.uid === user.uid ? ncertAccess : null;
+  const ncertEnabled = Boolean(checkedNcertAccess?.enabled);
 
   // Logged out is fine: guests get the browse tree and a few free questions.
   const guest = !loading && !user;
@@ -112,11 +114,18 @@ function PyqPage() {
     if (guest && needsAccount) navigate({ to: "/auth", search: { tab: "signin" } });
   }, [guest, needsAccount, navigate]);
 
+  // Old blog/calendar deep links still work: guests and accounts without access land on
+  // the public feature overview instead of silently falling back to unrelated PYQs.
+  const redirectToNcertLaunch = Boolean(search.ncert && !loading && (guest || (checkedNcertAccess && !ncertEnabled)));
+  useEffect(() => {
+    if (redirectToNcertLaunch) navigate({ to: NCERT_LAUNCH.landingPath, replace: true });
+  }, [redirectToNcertLaunch, navigate]);
+
   // Load on mount and again whenever practice mode flips, so the progress bars
   // reflect what the student just solved. The old tree stays on screen while
   // it refreshes (no skeleton flash).
   useEffect(() => {
-    if (loading) return;
+    if (loading || search.ncert) return;
     let cancelled = false;
     (async () => {
       try {
@@ -134,14 +143,14 @@ function PyqPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, loading, search.practice, search.exam]);
+  }, [user, loading, search.practice, search.exam, search.ncert]);
 
   function go(next: PyqNav) {
     navigate({ search: { exam: search.exam, subject: next.subject, chapter: next.chapter, topic: next.topic, practice: next.practice, fresh: next.fresh } });
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  if (loading || (guest && needsAccount)) {
+  if (loading || (guest && needsAccount) || redirectToNcertLaunch || (search.ncert && !ncertEnabled)) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-foreground/40" />
@@ -248,6 +257,13 @@ function PyqPage() {
                 </div>
               </div>
             )}
+            {guest && !search.subject && (
+              <Link to={NCERT_LAUNCH.landingPath} className="clay-inset mb-4 flex items-center gap-3 rounded-2xl px-4 py-3 text-left">
+                <BookOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+                <span className="min-w-0 flex-1"><span className="block text-sm font-bold">NCERT Line by Line</span><span className="block text-xs text-foreground/70">Explore the launch and try a sample question</span></span>
+                <span className="shrink-0 text-xs font-bold text-primary">Explore →</span>
+              </Link>
+            )}
             <PyqBrowser
               tree={tree}
               subject={search.subject}
@@ -277,13 +293,10 @@ function PyqPage() {
             {!guest && !search.subject && (
               <button
                 type="button"
-                onClick={() => ncertEnabled && navigate({ search: { exam: search.exam, ncert: true } })}
-                disabled={!ncertEnabled}
-                aria-disabled={!ncertEnabled}
-                className={cn(
-                  "clay-inset flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-3 text-left transition-opacity",
-                  !ncertEnabled && "cursor-default opacity-80",
-                )}
+                onClick={() => ncertEnabled
+                  ? navigate({ search: { exam: search.exam, ncert: true } })
+                  : navigate({ to: NCERT_LAUNCH.landingPath })}
+                className="clay-inset flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-3 text-left transition-colors hover:bg-foreground/5"
               >
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--sky-soft)]"><BookOpen className="h-[18px] w-[18px] text-[var(--sky-deep)]" aria-hidden /></span>
                 <span className="min-w-0 flex-1">
@@ -291,7 +304,7 @@ function PyqPage() {
                   <span className="block truncate text-xs text-foreground/70">Topic-by-topic questions, straight from NCERT</span>
                 </span>
                 <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide", ncertEnabled ? "bg-emerald-100 text-emerald-800" : "bg-foreground/10 text-foreground/50")}>
-                  {ncertEnabled ? (ncertAccess?.mode === "beta" ? "Beta access" : "Live") : "Coming soon"}
+                  {ncertEnabled ? (checkedNcertAccess?.mode === "beta" ? "Beta access" : "Live") : "Coming soon"}
                 </span>
               </button>
             )}
