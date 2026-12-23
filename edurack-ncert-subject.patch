@@ -1,0 +1,1024 @@
+diff --git a/NCERT-Subject-Import.md b/NCERT-Subject-Import.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..362a0bbedc1c6ab1f39f27086755c5d5f6afb3da
+--- /dev/null
++++ b/NCERT-Subject-Import.md
+@@ -0,0 +1,110 @@
++# Edurack | NCERT Line by Line
++
++## 1. Install the patch
++
++These commands assume the patch is in the project root beside `package.json`. Use a clean branch. Run the check first and stop if it reports a conflict.
++
++```powershell
++git apply --check edurack-ncert-subject.patch
++git apply edurack-ncert-subject.patch
++```
++
++Use the project's installed dependencies. For a clean checkout, run `npm ci` first. No new npm packages are required. Node 24 was used for testing.
++
++```powershell
++node --test tests/ncert-subject-import.test.ts
++npm run build
++```
++
++Deploy the updated client and server together, or use `npm run dev` for a local check. The reset is a separate terminal command. Applying the patch and deploying the site leave existing questions in place.
++
++## 2. Prepare the replacement
++
++Unzip the subject package outside the repository. Each JSON covers Classes 11 and 12. Keep the JSON, review HTML and backups out of public folders.
++
++| File | Class 11 | Class 12 | Chapters | Topics | Questions |
++| --- | ---: | ---: | ---: | ---: | ---: |
++| Physics.json | 1,985 | 2,419 | 30 | 255 | 4,404 |
++| Chemistry.json | 1,964 | 2,242 | 31 | 284 | 4,206 |
++| Botany.json | 1,710 | 1,523 | 21 | 200 | 3,233 |
++| Zoology.json | 1,982 | 1,175 | 16 | 210 | 3,157 |
++| **Full draft** | **7,641** | **7,359** | **98** | **949** | **15,000** |
++
++These files contain the original draft. Browser exclusions from the earlier HTML stay in that browser's local storage. To curate the new files, open `Edurack-Subject-Review.html`, choose a subject, exclude rows, then use **Export subject JSON**. It includes the two classes and respects exclusions across chapters. The chapter export follows the active filters. Upload one version of each subject.
++
++**Editorial review is still needed.** The 197 page-linked completions are part of a larger practice bank. Check the answer keys, solutions and figures before publication. The 179 topics in `Source-review.csv` need special attention, including 83 without a dedicated PDF. Row ranges refer to the original questions array for the named chapter. Counts change when you remove rows.
++
++Test the replacement in staging first if possible. The admin UI compares the file against the active NEET syllabus. Verify that your database user can create the partial unique index used for subject imports. Keep a separate database snapshot if available.
++
++## 3. Preview exactly what will be cleared
++
++1. In **Admin → NEET Question Analytics → NCERT Line by Line**, save **Coming soon · beta testers only** with an empty email list. Save the previous settings privately for later. Pause team uploads, edits and active practice or Quick Mock sessions using this bank. Allow a minute for caches to expire.
++2. Use the same trusted `MONGODB_URI` as your app. The script reads the current shell, then `.env.local`, then `.env`. Check for a shell value that overrides the file. Keep credentials private. The app explicitly selects the database `Edurack`.
++3. Run the preview from the project root.
++
++```powershell
++node scripts/ncert-reset.mjs --include-progress
++```
++
++The preview makes no database changes. Check the host, database, class/subject breakdown and progress counts. The number of **old** questions can differ from 15,000. Stop if the target or count is unexpected.
++
++The script selects `Edurack.questions` by the exact source `ncertLineByLine`. It stops on conflicting test or PYQ tags. The questions collection is shared with other content. Never drop it or clear it with an empty filter.
++
++## 4. Clear the old bank
++
++For a clean replacement, run the following command only when the preview is correct.
++
++```powershell
++node scripts/ncert-reset.mjs --apply --include-progress
++```
++
++Read the fresh counts, then type the exact confirmation shown. Press Enter at the prompt to cancel. **This removes the old NCERT questions and the student progress linked to their IDs** from `ncertProgress` and `practiceProgress`. The new rows get new IDs. Unrelated questions and progress, earlier orphaned progress, mock histories, accounts and syllabus entries are outside this operation.
++
++For a questions-only reset, omit `--include-progress` from both commands. Old progress can still affect topic counts, and re-running the reset after the questions are gone cannot discover those old IDs. Choose the scope before confirming.
++
++The script requires a transaction-capable MongoDB replica set or sharded cluster. It writes a private BSON backup and a manifest under `Edurack-NCERT-backups` in your home directory. In Windows Explorer open `%USERPROFILE%\Edurack-NCERT-backups`. Store these files securely because they may contain student information. The script checks the saved file hashes and counts before starting deletion, then compares each batch against the backup inside its transaction.
++
++Each batch of up to 400 question IDs commits separately. If it stops, leave practice paused, retain every backup and run the preview again. Check the failure before resuming. A fresh run covers the remaining questions. If recovery is needed, restore the backup to an isolated database first. Check original IDs and counts before merging any records back. Reversing a Git patch cannot restore data.
++
++## 5. Verify and import
++
++```powershell
++node scripts/ncert-reset.mjs
++```
++
++Confirm zero NCERT questions before uploading. Reload Admin. Go to **NCERT Line by Line → Upload by subject**.
++
++1. Select one JSON, click **Validate file** and review the class totals, topics and chapter batches.
++2. Click **Import** for that subject and keep the tab open. Run one import at a time. The existing chapter panel remains available for separate chapter work.
++3. Repeat for each remaining subject. Skip the equivalent chapter files to avoid duplicates. Run the read-only command again to check the final totals. Validate each subject again if you want to verify that it has zero new rows.
++4. Give only your reviewers beta access. Test several chapters from both classes, including MCQ and numeric answers, diagrams and progress. Allow a minute for cached counts. Restore the desired visibility when review is complete.
++
++A subject is saved in batches. If the connection drops, validate the same file and resume. The subject importer skips matching rows in the same chapter. It stops if a matching question body has a different topic, answer, solution, type, class, options or difficulty. Resolve the conflict in the chapter manager. A changed question stem counts as a new question.
++
++## File format
++
++Use one subject per file, with a maximum size of 25 MB. Each chapter block has its own class string, exact chapter title and the existing array of chapter questions. Use the syllabus names exactly. Use the **Subject JSON format** example in Admin to see a full row.
++
++```json
++{
++  "subject": "Physics",
++  "chapters": [
++    {
++      "classLevel": "11",
++      "chapter": "Units and Measurements",
++      "questions": [
++        {
++          "topic": "Dimensions of Physical Quantities",
++          "type": "integer",
++          "body": "In the dimensional formula for force, what is the exponent of mass?",
++          "correctAnswer": 1,
++          "solution": "Force equals mass times acceleration. Acceleration has dimensions L T⁻², so force has dimensions M¹ L T⁻².",
++          "difficulty": "Easy"
++        }
++      ]
++    }
++  ]
++}
++```
++
++The client splits chapter rows into requests of at most 1,000 rows and approximately 1.5 MB of question data. The server verifies admin access and the syllabus on every batch. Each inserted question retains the existing NCERT source tag, topic sequence and non-PYQ flag. The partial unique index `ncert_subject_slot_v1` protects topic numbering among newly subject-imported documents.
+diff --git a/scripts/ncert-reset.mjs b/scripts/ncert-reset.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d50ffb3559d2df9c63c0238ad8a18b91161cabcc
+--- /dev/null
++++ b/scripts/ncert-reset.mjs
+@@ -0,0 +1,221 @@
++// Run manually from the project root. No connection to the admin UI or build.
++import { config } from "dotenv";
++import { MongoClient, ObjectId } from "mongodb";
++import { createHash } from "node:crypto";
++import { createReadStream } from "node:fs";
++import { mkdir, mkdtemp, open, writeFile } from "node:fs/promises";
++import { homedir } from "node:os";
++import { join } from "node:path";
++import { createInterface } from "node:readline/promises";
++import { stdin, stdout } from "node:process";
++
++config({ path: [".env.local", ".env"], quiet: true });
++const SOURCE = "ncertLineByLine";
++const DB = "Edurack";
++const SIZE = 400;
++const banks = ["questions", "ncertProgress", "practiceProgress"];
++const args = process.argv.slice(2);
++const apply = args.includes("--apply");
++const linked = args.includes("--include-progress");
++const names = linked ? banks : ["questions"];
++
++function scope(name, ids) {
++  return name === "questions"
++    ? { source: SOURCE, _id: { $in: ids } }
++    : { questionId: { $in: ids.map((id) => id.toHexString()) } };
++}
++
++// Keep the actual BSON bytes so ObjectIds, dates and numeric types survive backup.
++// Sort and hash each batch for a second check inside its deletion transaction.
++async function scan(db, name, ids, session, save) {
++  const hash = createHash("sha256");
++  let count = 0;
++  const cursor = db
++    .collection(name)
++    .find(scope(name, ids), { raw: true, session })
++    .sort({ _id: 1 });
++  for await (const record of cursor) {
++    if (!Buffer.isBuffer(record) || record.readInt32LE(0) !== record.length) {
++      throw new Error("The driver did not return a complete BSON record.");
++    }
++    hash.update(record);
++    if (save) await save(record);
++    count++;
++  }
++  return { count, sha256: hash.digest("hex") };
++}
++
++async function backup(db, batches, counts, target) {
++  const base = join(homedir(), "Edurack-NCERT-backups");
++  await mkdir(base, { recursive: true, mode: 0o700 });
++  const dir = await mkdtemp(join(base, new Date().toISOString().replaceAll(":", "-") + "-"));
++  console.log("Private backup directory", dir);
++  const manifest = { target, source: SOURCE, createdAt: new Date().toISOString(), files: {} };
++  for (const name of names) {
++    const path = join(dir, name + ".bson");
++    const file = await open(path, "wx", 0o600);
++    const hash = createHash("sha256");
++    let count = 0;
++    try {
++      for (const batch of batches) {
++        const result = await scan(db, name, batch.ids, undefined, async (bytes) => {
++          hash.update(bytes);
++          await file.writeFile(bytes);
++        });
++        batch.checks[name] = result;
++        count += result.count;
++      }
++      await file.sync();
++    } finally {
++      await file.close();
++    }
++    const verify = createHash("sha256");
++    for await (const bytes of createReadStream(path)) verify.update(bytes);
++    const sha256 = hash.digest("hex");
++    if (count !== counts[name] || sha256 !== verify.digest("hex")) {
++      throw new Error("Backup verification failed or the count changed. No deletions started.");
++    }
++    manifest.files[name] = { count, sha256 };
++  }
++  await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2), {
++    flag: "wx",
++    mode: 0o600,
++    flush: true,
++  });
++  console.log("Verified backup counts and file hashes.");
++}
++
++async function run(client) {
++  const db = client.db(DB);
++  const target =
++    (client.options.srvHost || client.options.hosts.map(String).join(",")) + "/" + db.databaseName;
++  console.log(apply ? "RESET REQUESTED" : "READ-ONLY PREVIEW", target, "· source =", SOURCE);
++  const questions = db.collection("questions");
++  const ids = [];
++  const grouped = new Map();
++  const projection = {
++    _id: 1,
++    subject: 1,
++    classLevel: 1,
++    source: 1,
++    isPYQ: 1,
++    bundleId: 1,
++    testId: 1,
++  };
++  for await (const q of questions.find({ source: SOURCE }, { projection }).sort({ _id: 1 })) {
++    if (
++      q.source !== SOURCE ||
++      !(q._id instanceof ObjectId) ||
++      q.isPYQ === true ||
++      q.bundleId ||
++      q.testId
++    ) {
++      throw new Error(
++        "A matching row has a conflicting source, ID, test or PYQ tag. Inspect it before resetting.",
++      );
++    }
++    const key = (q.subject || "Unknown") + " · Class " + (q.classLevel || "?");
++    grouped.set(key, (grouped.get(key) || 0) + 1);
++    ids.push(q._id);
++  }
++  console.table(Object.fromEntries(grouped));
++  const counts = { questions: ids.length, ncertProgress: 0, practiceProgress: 0 };
++  const batches = [];
++  for (let i = 0; i < ids.length; i += SIZE) {
++    const part = ids.slice(i, i + SIZE);
++    batches.push({ ids: part, checks: {} });
++    for (const name of banks.slice(1))
++      counts[name] += await db.collection(name).countDocuments(scope(name, part));
++  }
++  console.table(counts);
++  if (!ids.length) return console.log("No NCERT Line by Line questions found. Nothing changed.");
++  console.log(
++    linked
++      ? "Scope includes only progress linked to the listed NCERT IDs."
++      : "Questions only. Linked progress would stay behind and could affect student counts.",
++  );
++  if (!apply) return console.log("Preview finished. No changes made.");
++  const hello = await db.admin().command({ hello: 1 });
++  if (!hello.setName && hello.msg !== "isdbgrid")
++    throw new Error("This reset needs MongoDB transactions. No deletions started.");
++
++  const confirm =
++    "RESET " + DB + " NCERT " + ids.length + (linked ? " WITH PROGRESS" : " QUESTIONS ONLY");
++  const terminal = createInterface({ input: stdin, output: stdout });
++  try {
++    const answer = await terminal.question(
++      'Check the cluster and counts. Type "' +
++        confirm +
++        '" to back up and delete, or press Enter to cancel.\n> ',
++    );
++    if (answer !== confirm) return console.log("Cancelled. No changes made.");
++  } finally {
++    terminal.close();
++  }
++
++  await backup(db, batches, counts, target);
++  if ((await questions.countDocuments({ source: SOURCE })) !== ids.length)
++    throw new Error("Question count changed. No deletions started.");
++  let removed = 0;
++  for (const batch of batches) {
++    await client.withSession((session) =>
++      session.withTransaction(
++        async () => {
++          for (const name of names) {
++            const expected = batch.checks[name];
++            const current = await scan(db, name, batch.ids, session);
++            if (current.count !== expected.count || current.sha256 !== expected.sha256) {
++              throw new Error(name + " changed after backup. Stopped before deleting this batch.");
++            }
++            if (!expected.count) continue;
++            const result = await db
++              .collection(name)
++              .deleteMany(scope(name, batch.ids), { session });
++            if (result.deletedCount !== expected.count)
++              throw new Error("Deletion count changed. Aborting this batch.");
++          }
++        },
++        { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
++      ),
++    );
++    removed += batch.ids.length;
++    console.log("NCERT questions removed", removed + "/" + ids.length);
++  }
++  const left = await questions.countDocuments({ source: SOURCE });
++  if (left) throw new Error(left + " NCERT questions remain. Check for other active writers.");
++  if (linked) {
++    for (const { ids: part } of batches) {
++      for (const name of banks.slice(1)) {
++        if (await db.collection(name).findOne(scope(name, part), { projection: { _id: 1 } })) {
++          throw new Error("Linked progress reappeared in " + name + ". Check active writers.");
++        }
++      }
++    }
++  }
++  console.log("Verified 0 remaining NCERT Line by Line questions.");
++}
++
++async function main() {
++  if (args.some((arg) => !["--apply", "--include-progress"].includes(arg)))
++    throw new Error("Usage: node scripts/ncert-reset.mjs [--include-progress] [--apply]");
++  if (!process.env.MONGODB_URI)
++    throw new Error("Set MONGODB_URI in a private .env.local or the shell.");
++  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 12000 });
++  try {
++    await client.connect();
++    await run(client);
++  } finally {
++    await client.close();
++  }
++}
++main().catch((err) => {
++  console.error(
++    "Reset stopped.",
++    String(err.message).replace(/mongodb(?:\+srv)?:\/\/\S+/gi, "[URI hidden]"),
++  );
++  if (apply)
++    console.error(
++      "Check the read-only preview before retrying. Earlier completed batches stay committed. Keep all backups.",
++    );
++  process.exitCode = 1;
++});
+diff --git a/src/components/admin/ncert-line-by-line-module.tsx b/src/components/admin/ncert-line-by-line-module.tsx
+index 395241b22fa929aeece8c7d9a39ca3fc4bc831e0..e3b55b8de7d4cc75c66ecb8133ebc738cda200c7 100644
+--- a/src/components/admin/ncert-line-by-line-module.tsx
++++ b/src/components/admin/ncert-line-by-line-module.tsx
+@@ -4,6 +4,7 @@ import { chaptersFor, toSyllabusSubject, type Syllabus } from "@/lib/ncert-sylla
+ import { getNcertSyllabus, getNcertTopicCounts, getNcertVisibilityAdmin, setNcertVisibility } from "@/server-functions/ncert-line-admin";
+ import { NCERT_SUBJECTS, type NcertClassLevel, type NcertSubject, type NcertVisibility } from "@/lib/ncert-line-types";
+ import { NcertQuestionJsonUpload } from "@/components/admin/ncert-question-json-upload";
++import { NcertSubjectJsonUpload } from "@/components/admin/ncert-subject-json-upload";
+ import { NcertQuestionManager } from "@/components/admin/ncert-question-manager";
+ import { cn } from "@/lib/utils";
+ 
+@@ -26,6 +27,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+   const [countsLoading, setCountsLoading] = useState(false);
+   // Bumped after an upload so the "Manage uploaded questions" list reloads.
+   const [listVersion, setListVersion] = useState(0);
++  const [subjectBusy, setSubjectBusy] = useState(false);
+ 
+   // Syllabus loads once.
+   useEffect(() => {
+@@ -64,7 +66,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+       setCountsLoading(false);
+     }
+   };
+-  useEffect(() => { void loadCounts(); }, [subject, chapter]); // eslint-disable-line react-hooks/exhaustive-deps
++  useEffect(() => { void loadCounts(); }, [subject, chapter, listVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+ 
+   const countByTopic = useMemo(() => new Map(counts.map((c) => [c.topic.toLowerCase(), c.count])), [counts]);
+   const chapterTotal = counts.reduce((n, c) => n + c.count, 0);
+@@ -81,13 +83,21 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+           <h1 className="font-display text-2xl font-bold tracking-tight">NCERT Line by Line</h1>
+         </div>
+         <p className="mt-1 text-sm text-foreground/60">
+-          A new, topic-tagged NEET question bank — built straight from NCERT, line by line. Pick a chapter, pick the topics it
+-          covers, then drop in a JSON file. Counts update automatically as you go.
++          Import a subject across Classes 11 and 12, or work with one chapter and its topics below.
+         </p>
+       </div>
+ 
+       <NcertVisibilityCard adminUser={adminUser} />
+ 
++      {syllabus && (
++        <NcertSubjectJsonUpload
++          adminUser={adminUser}
++          syllabus={syllabus}
++          onBusy={setSubjectBusy}
++          onImported={() => setListVersion((v) => v + 1)}
++        />
++      )}
++
+       {loadError && (
+         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+@@ -98,7 +108,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+       {!syllabus ? (
+         <div className="py-16 text-center text-sm text-foreground/50">Loading the NEET syllabus…</div>
+       ) : (
+-        <div className="clay-sm rounded-2xl p-4 sm:p-5">
++        <div inert={subjectBusy} className="clay-sm rounded-2xl p-4 sm:p-5 inert:opacity-50">
+           <h2 className="text-sm font-bold">1. Pick a chapter</h2>
+           <div className="mt-3 grid gap-3 sm:grid-cols-3">
+             <Field label="Subject">
+@@ -166,10 +176,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+                   classLevel={classLevel}
+                   chapter={chapterHit.chapter}
+                   topics={selectedTopics}
+-                  onImported={async () => {
+-                    await loadCounts();
+-                    setListVersion((v) => v + 1);
+-                  }}
++                  onImported={() => setListVersion((v) => v + 1)}
+                 />
+               </div>
+ 
+diff --git a/src/components/admin/ncert-subject-json-upload.tsx b/src/components/admin/ncert-subject-json-upload.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..042390709bdf9aacbcd7d519bce2fb12e94b843f
+--- /dev/null
++++ b/src/components/admin/ncert-subject-json-upload.tsx
+@@ -0,0 +1,249 @@
++import { useEffect, useRef, useState } from "react";
++import { Upload } from "lucide-react";
++import type { Syllabus } from "@/lib/ncert-syllabus";
++import { parseSubjectFile, SUBJECT_FILE_MB, type SubjectBatch } from "@/lib/ncert-subject-import";
++import { bulkUploadNcertQuestions } from "@/server-functions/ncert-line-admin";
++
++type Plan = ReturnType<typeof parseSubjectFile>;
++type Preview = { plan: Plan; additions: number[]; fresh: number };
++type Props = {
++  adminUser: { getIdToken: () => Promise<string> };
++  syllabus: Syllabus;
++  onBusy: (state: boolean) => void;
++  onImported: () => void;
++};
++
++const fmt = (n: number) => n.toLocaleString("en-IN");
++const describe = (b: SubjectBatch) => `Class ${b.classLevel} · ${b.chapter}`;
++const message = (error: unknown) =>
++  error instanceof Error ? error.message : "Request failed. Check your connection.";
++
++export function NcertSubjectJsonUpload({ adminUser, syllabus, onBusy, onImported }: Props) {
++  const [file, setFile] = useState<File>();
++  const [preview, setPreview] = useState<Preview>();
++  const [progress, setProgress] = useState<{ label: string; step: number; total: number }>();
++  const [error, setError] = useState("");
++  const [success, setSuccess] = useState("");
++  const running = useRef(false);
++  const mounted = useRef(true);
++  const busy = !!progress;
++
++  useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++    };
++  }, []);
++  useEffect(() => {
++    if (!busy) return;
++    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
++    window.addEventListener("beforeunload", warn);
++    return () => window.removeEventListener("beforeunload", warn);
++  }, [busy]);
++
++  function reset() {
++    setPreview(undefined);
++    setError("");
++    setSuccess("");
++  }
++
++  async function run(write: boolean) {
++    if (!file || running.current || (write && !preview)) return;
++    running.current = true;
++    onBusy(true);
++    reset();
++    setProgress({ label: "Reading file…", step: 0, total: 1 });
++    let current = "";
++    let confirmed = 0;
++    try {
++      if (file.size > SUBJECT_FILE_MB * 1024 * 1024)
++        throw new Error(`Maximum file size is ${SUBJECT_FILE_MB} MB.`);
++      const plan = write ? preview!.plan : parseSubjectFile(await file.text(), syllabus);
++      const additions: number[] = [];
++      for (const [i, batch] of plan.batches.entries()) {
++        if (!mounted.current) return;
++        const { offset, ...payload } = batch;
++        current = describe(batch);
++        setProgress({
++          label: `${write ? "Importing" : "Checking"} ${current}`,
++          step: i,
++          total: plan.batches.length,
++        });
++        const token = await adminUser.getIdToken();
++        if (!mounted.current) return;
++        const result = await bulkUploadNcertQuestions({
++          data: {
++            ...payload,
++            token,
++            dryRun: !write,
++            subjectImport: true,
++            ...(write ? { expectedNew: preview!.additions[i] } : {}),
++          },
++        });
++        if (!result.ok) {
++          const details = result.errors
++            .slice(0, 5)
++            .map((e) => `Row ${offset + e.row} · ${e.messages.join(" ")}`);
++          if (result.errors.length > 5)
++            details.push(`Plus ${result.errors.length - 5} more errors in this batch.`);
++          throw new Error(details.join("\n") || "Validation failed.");
++        }
++        if (typeof result.skipped !== "number")
++          throw new Error("Update the server and reload the admin page before importing.");
++        confirmed += result.inserted;
++        additions.push(result.total - result.skipped);
++      }
++      if (!write) {
++        setPreview({ plan, additions, fresh: additions.reduce((sum, n) => sum + n, 0) });
++      } else {
++        setSuccess(
++          `${plan.subject} complete · ${fmt(confirmed)} added · ${fmt(plan.total - confirmed)} already present · ${plan.chapterCount} chapters.`,
++        );
++      }
++    } catch (err) {
++      setError(
++        (current ? current + "\n" : "") +
++          message(err) +
++          (write
++            ? `\n${fmt(confirmed)} additions confirmed. The last batch may have partly saved. Validate the same file again to resume.`
++            : "\nNo questions were added."),
++      );
++    } finally {
++      running.current = false;
++      if (mounted.current) {
++        setProgress(undefined);
++        onBusy(false);
++        if (write) onImported();
++      }
++    }
++  }
++
++  return (
++    <section className="clay-sm space-y-3 rounded-2xl p-4 text-sm sm:p-5" aria-busy={busy}>
++      <h2 className="flex items-center gap-2 font-bold">
++        <Upload className="size-4" /> Upload by subject
++      </h2>
++      <p className="text-foreground/70">
++        Choose one Physics, Chemistry, Botany or Zoology file. It can include both classes. Exact
++        matches are skipped. Existing questions stay in place.
++      </p>
++      <div className="flex flex-wrap items-center gap-3">
++        <input
++          type="file"
++          accept=".json,application/json"
++          aria-label="Subject JSON"
++          disabled={busy}
++          className="min-w-0 max-w-full flex-1 basis-60 text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:bg-foreground/5 file:px-3 file:py-2 file:font-semibold"
++          onChange={(e) => {
++            reset();
++            setFile(e.currentTarget.files?.[0]);
++          }}
++        />
++        <button
++          type="button"
++          disabled={!file || busy}
++          onClick={() => void run(false)}
++          className="rounded-xl border px-4 py-2 font-semibold disabled:opacity-50"
++        >
++          Validate file
++        </button>
++      </div>
++      {progress && (
++        <div role="status">
++          <p className="text-xs font-semibold">
++            {progress.step + 1} / {progress.total} · {progress.label}
++          </p>
++          <progress className="w-full accent-primary" value={progress.step} max={progress.total} />
++        </div>
++      )}
++      {error && (
++        <p
++          role="alert"
++          className="whitespace-pre-line break-words rounded-xl bg-red-50 p-3 text-red-800"
++        >
++          {error}
++        </p>
++      )}
++      {success && (
++        <p role="status" className="rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900">
++          {success}
++        </p>
++      )}
++      {preview && (
++        <div className="space-y-2 rounded-xl bg-foreground/5 p-3">
++          <p className="font-bold">
++            {preview.plan.subject} · {fmt(preview.plan.total)} questions ·{" "}
++            {preview.plan.chapterCount} chapters · {preview.plan.topicCount} topics
++          </p>
++          <p>
++            Class 11 · {fmt(preview.plan.counts["11"])} &nbsp; Class 12 ·{" "}
++            {fmt(preview.plan.counts["12"])}
++          </p>
++          <details className="text-xs">
++            <summary className="cursor-pointer font-semibold">Review batches and counts</summary>
++            <ul className="mt-2 max-h-60 overflow-y-auto">
++              {preview.plan.batches.map((batch, i) => (
++                <li key={i} className="flex flex-wrap justify-between gap-1 border-b py-1.5">
++                  <span>
++                    {describe(batch)} · rows {batch.offset + 1}–
++                    {batch.offset + batch.questions.length}
++                  </span>
++                  <span>
++                    {preview.additions[i]} new · {batch.questions.length - preview.additions[i]}{" "}
++                    existing
++                  </span>
++                </li>
++              ))}
++            </ul>
++          </details>
++          <p role="status">
++            {fmt(preview.fresh)} new · {fmt(preview.plan.total - preview.fresh)} already present.{" "}
++            {preview.fresh ? "Keep this tab open until all batches finish." : "Nothing to import."}
++          </p>
++          {!!preview.fresh && (
++            <button
++              type="button"
++              onClick={() => void run(true)}
++              className="rounded-xl bg-primary px-4 py-2 font-bold text-primary-foreground"
++            >
++              Import {fmt(preview.fresh)} {preview.plan.subject} questions
++            </button>
++          )}
++        </div>
++      )}
++      <details className="text-xs text-foreground/70">
++        <summary className="cursor-pointer">
++          Subject JSON format · up to {SUBJECT_FILE_MB} MB
++        </summary>
++        <p className="mt-2">
++          Use exact syllabus names. Put your usual chapter rows inside each questions array.
++        </p>
++        <pre className="mt-2 overflow-x-auto rounded-lg bg-foreground/5 p-3">
++          {JSON.stringify(
++            {
++              subject: "Physics",
++              chapters: [
++                {
++                  classLevel: "11",
++                  chapter: syllabus.Physics?.["11"][0]?.chapter,
++                  questions: [
++                    {
++                      topic: syllabus.Physics?.["11"][0]?.topics[0],
++                      body: "Question text",
++                      type: "integer",
++                      correctAnswer: 5,
++                      solution: "Worked solution",
++                      difficulty: "Easy",
++                    },
++                  ],
++                },
++              ],
++            },
++            null,
++            2,
++          )}
++        </pre>
++      </details>
++    </section>
++  );
++}
+diff --git a/src/lib/ncert-subject-import.ts b/src/lib/ncert-subject-import.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..02664002823974789a3d55483728ead8b7bf229c
+--- /dev/null
++++ b/src/lib/ncert-subject-import.ts
+@@ -0,0 +1,113 @@
++import { NCERT_SUBJECTS, type NcertClassLevel, type NcertSubject } from "./ncert-line-types.ts";
++import type { Syllabus } from "./ncert-syllabus.ts";
++
++export const SUBJECT_FILE_MB = 25;
++const MAX_BATCH_BYTES = 1_500_000; // Leave room for the server function envelope and token.
++const MAX_BATCH_ROWS = 1000;
++
++export type SubjectBatch = {
++  subject: NcertSubject;
++  classLevel: NcertClassLevel;
++  chapter: string;
++  topics: string[];
++  questions: unknown[];
++  offset: number;
++};
++
++function record(value: unknown): value is Record<string, unknown> {
++  return !!value && typeof value === "object" && !Array.isArray(value);
++}
++
++// Keep class, chapter and question order from the file. Never infer tags from a filename.
++export function parseSubjectFile(text: string, syllabus: Syllabus) {
++  let raw: unknown;
++  try {
++    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
++  } catch {
++    throw new Error("Invalid JSON. Check the file for missing quotes or commas.");
++  }
++  if (
++    !record(raw) ||
++    !NCERT_SUBJECTS.includes(raw.subject as NcertSubject) ||
++    !Array.isArray(raw.chapters) ||
++    !raw.chapters.length
++  ) {
++    throw new Error(
++      "Choose a subject JSON with a subject and a non-empty chapters array. Use the chapter uploader for a single array.",
++    );
++  }
++  const subject = raw.subject as NcertSubject;
++  const seen = new Set<string>();
++  const bodies = new Map<string, string>();
++  const batches: SubjectBatch[] = [];
++  const encoder = new TextEncoder();
++  const counts = { "11": 0, "12": 0 };
++  let topicCount = 0;
++
++  for (const [index, block] of raw.chapters.entries()) {
++    if (
++      !record(block) ||
++      (block.classLevel !== "11" && block.classLevel !== "12") ||
++      typeof block.chapter !== "string" ||
++      !Array.isArray(block.questions) ||
++      !block.questions.length
++    ) {
++      throw new Error(
++        `Block ${index + 1} needs classLevel "11" or "12", chapter and a non-empty questions array.`,
++      );
++    }
++    const { classLevel, chapter, questions } = block;
++    const label = `Class ${classLevel} · ${chapter}`;
++    if (block.subject !== undefined && block.subject !== subject)
++      throw new Error(`${label} has a different subject.`);
++    const hit = syllabus[subject]?.[classLevel]?.find((c) => c.chapter === chapter);
++    if (!hit)
++      throw new Error(
++        `${label} does not match the current ${subject} syllabus. Check its spelling and class.`,
++      );
++    if (seen.has(label))
++      throw new Error(`${label} is listed twice. Combine its questions in one block.`);
++    seen.add(label);
++    counts[classLevel] += questions.length;
++    const usedTopics = new Set<string>();
++    let offset = 0;
++    let bytes = 0;
++    function flush(end: number) {
++      const rows = questions.slice(offset, end);
++      batches.push({
++        subject,
++        classLevel,
++        chapter,
++        topics: [...new Set<string>(rows.map((row: { topic: string }) => row.topic))],
++        questions: rows,
++        offset,
++      });
++      offset = end;
++      bytes = 0;
++    }
++    for (const [i, row] of questions.entries()) {
++      const where = `${label}, row ${i + 1}`;
++      if (!record(row) || typeof row.topic !== "string" || !hit.topics.includes(row.topic)) {
++        throw new Error(`${where} needs an exact topic from this chapter.`);
++      }
++      for (const [field, value] of Object.entries({ subject, classLevel, chapter })) {
++        if (row[field] !== undefined && row[field] !== value)
++          throw new Error(`${where} has a conflicting ${field}.`);
++      }
++      usedTopics.add(row.topic);
++      if (typeof row.body !== "string" || !row.body.trim())
++        throw new Error(`${where} has no question text.`);
++      const body = row.body.trim();
++      if (bodies.has(body))
++        throw new Error(`${where} repeats the question at ${bodies.get(body)}.`);
++      bodies.set(body, where);
++      const size = encoder.encode(JSON.stringify(row)).length + 1;
++      if (size > MAX_BATCH_BYTES) throw new Error(`${where} is too large. Reduce embedded media.`);
++      if (i - offset >= MAX_BATCH_ROWS || bytes + size > MAX_BATCH_BYTES) flush(i);
++      bytes += size;
++    }
++    flush(questions.length);
++    topicCount += usedTopics.size;
++  }
++  return { subject, counts, chapterCount: seen.size, topicCount, total: bodies.size, batches };
++}
+diff --git a/src/server-functions/ncert-line-admin.ts b/src/server-functions/ncert-line-admin.ts
+index 8f3d56dd7c8165d5b8b8140af67575b73be34051..2aea95973bb510039a6c2a70dea8cf06da157d2f 100644
+--- a/src/server-functions/ncert-line-admin.ts
++++ b/src/server-functions/ncert-line-admin.ts
+@@ -126,6 +126,16 @@ function normalizeRow(raw: unknown, topics: string[]): { row?: Row; errors: stri
+   return { errors, row: { topic, body, type, options, correctOption, correctAnswer, solution, difficulty } };
+ }
+ 
++// Subject imports can be retried after disconnects. A matching stem with changed
++// content requires a deliberate edit in the manager. Never replace a student's question.
++function sameQuestion(old: Record<string, unknown>, row: Row) {
++  const options = old.options as Row["options"];
++  return old.topic === row.topic && old.type === row.type && old.solution === row.solution &&
++    old.difficulty === row.difficulty && (row.type === "integer"
++      ? old.correctAnswer === row.correctAnswer
++      : old.correctOption === row.correctOption && OPTION_KEYS.every((k) => options?.[k] === row.options?.[k]));
++}
++
+ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
+   .validator(
+     (data: {
+@@ -138,11 +148,15 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
+       questions: unknown[];
+       /** Validate and report only — write nothing. */
+       dryRun?: boolean;
++      /** Optional for the original single chapter uploader. */
++      subjectImport?: boolean;
++      expectedNew?: number;
+     }) => data,
+   )
+   .handler(async ({ data }) => {
+     await requireAdmin(data.token);
+-    await logAdminAction(data.token, "bulkUploadNcertQuestions", data, "Questions");
++    const subjectImport = data.subjectImport === true;
++    if (!subjectImport) await logAdminAction(data.token, "bulkUploadNcertQuestions", data, "Questions");
+ 
+     if (!NCERT_SUBJECTS.includes(data.subject as (typeof NCERT_SUBJECTS)[number])) throw new Error("Pick a subject.");
+     if (data.classLevel !== "11" && data.classLevel !== "12") throw new Error("Pick a class (11 or 12).");
+@@ -156,27 +170,60 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
+     const chapterHit = findNeetChapter(syllabus, data.subject, data.classLevel, data.chapter);
+     if (!chapterHit) throw new Error(`"${data.chapter}" isn't a ${data.subject} chapter for Class ${data.classLevel} in the NEET syllabus.`);
+     // Only topics that really belong to this chapter (canonical spelling) can be used.
+-    const topics = data.topics
++    if (subjectImport && chapterHit.chapter !== data.chapter) throw new Error("Chapter changed. Check the current syllabus.");
++    const topics = subjectImport ? chapterHit.topics : data.topics
+       .map((t) => chapterHit.topics.find((ct) => syllabusKey(ct) === syllabusKey(t)))
+       .filter((t): t is string => Boolean(t));
+     if (topics.length === 0) throw new Error("None of the selected topics belong to this chapter.");
+ 
++    const existing = await db
++      .collection("questions")
++      .find({ source: NCERT_SOURCE, subject: data.subject, chapterKey: chapterHit.chapter.toLowerCase() },
++        { projection: subjectImport
++          ? { topic: 1, topicQuestionNo: 1, classLevel: 1, body: 1, type: 1, options: 1, correctOption: 1, correctAnswer: 1, solution: 1, difficulty: 1 }
++          : { topic: 1, topicQuestionNo: 1 } })
++      .toArray();
++    const byBody = new Map<string, (typeof existing)[number][]>();
++    if (subjectImport) {
++      for (const doc of existing) {
++        const key = String(doc.body ?? "").trim();
++        const matches = byBody.get(key) ?? [];
++        matches.push(doc);
++        byBody.set(key, matches);
++      }
++    }
++
+     const rowErrors: { row: number; messages: string[] }[] = [];
+     const rows: Row[] = [];
++    const seen = new Set<string>();
++    let skipped = 0;
+     data.questions.forEach((raw, i) => {
+-      const res = normalizeRow(raw, topics);
+-      if (res.errors.length) rowErrors.push({ row: i + 1, messages: res.errors });
+-      if (res.row) rows.push(res.row);
++      const { row, errors } = normalizeRow(raw, topics);
++      if (row && subjectImport) {
++        const input = raw as Record<string, unknown>;
++        if (input.topic !== row.topic) errors.push("Check the exact topic in the current syllabus.");
++        if (row.type === "integer" && typeof input.correctAnswer === "string" && !input.correctAnswer.trim()) {
++          errors.push("A blank answer is not zero.");
++        }
++        if (row.type === "mcq" && new Set(Object.values(row.options!)).size < 4) errors.push("Use four distinct options.");
++        if (seen.has(row.body)) errors.push("Duplicate question in this batch.");
++        seen.add(row.body);
++        const matches = byBody.get(row.body);
++        if (matches && !errors.length) {
++          if (matches.length === 1 && matches[0].classLevel === data.classLevel && sameQuestion(matches[0], row)) {
++            skipped++;
++            return;
++          }
++          errors.push("Question text already exists with conflicting content or multiple copies. Review it in the chapter manager.");
++        }
++      }
++      if (errors.length) rowErrors.push({ row: i + 1, messages: errors });
++      else if (row) rows.push(row);
+     });
+ 
+     const perTopic = new Map<string, number>();
+     for (const r of rows) perTopic.set(r.topic, (perTopic.get(r.topic) ?? 0) + 1);
+-
+     // Numbering per topic continues after what's already there.
+-    const existing = await db
+-      .collection("questions")
+-      .find({ source: NCERT_SOURCE, subject: data.subject, chapterKey: chapterHit.chapter.toLowerCase() }, { projection: { topic: 1, topicQuestionNo: 1 } })
+-      .toArray();
+     const startByTopic = new Map<string, number>();
+     const byTopic = [...perTopic.keys()].map((topic) => {
+       const mine = existing.filter((e) => e.topic === topic);
+@@ -186,14 +233,19 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
+       return { topic, count, startNo, endNo: startNo + count - 1 };
+     });
+ 
+-    const summary = { total: data.questions.length, mcq: rows.filter((r) => r.type === "mcq").length, integer: rows.filter((r) => r.type === "integer").length, byTopic };
++    const summary = { total: data.questions.length, skipped, mcq: rows.filter((r) => r.type === "mcq").length, integer: rows.filter((r) => r.type === "integer").length, byTopic };
+ 
+-    if (rowErrors.length > 0 || rows.length !== data.questions.length) {
++    if (rowErrors.length > 0 || rows.length + skipped !== data.questions.length) {
+       return { ok: false as const, inserted: 0, ...summary, errors: rowErrors };
+     }
+ 
+     if (data.dryRun) return { ok: true as const, dryRun: true, inserted: 0, ...summary, errors: [] };
+ 
++    if (subjectImport && data.expectedNew !== rows.length) {
++      throw new Error("The bank changed after validation. Validate the file again.");
++    }
++    if (!rows.length) return { ok: true as const, dryRun: false, inserted: 0, ...summary, errors: [] };
++
+     const now = new Date();
+     const nextNo = new Map(startByTopic);
+     const docs = rows.map((r) => {
+@@ -202,6 +254,7 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
+       return {
+         source: NCERT_SOURCE,
+         isPYQ: false,
++        ...(subjectImport ? { ncertSubjectUpload: true } : {}),
+         subject: data.subject,
+         classLevel: data.classLevel,
+         chapter: chapterHit.chapter,
+@@ -218,8 +271,23 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
+       };
+     });
+ 
+-    await db.collection("questions").insertMany(docs, { ordered: true });
+-    clearNcertTreeCache();
++    const collection = db.collection("questions");
++    if (subjectImport) {
++      // Concurrent retries must not occupy the same topic slot. The partial
++      // index leaves legacy documents, tests and PYQs outside its constraint.
++      await collection.createIndex(
++        { subject: 1, classLevel: 1, chapterKey: 1, topicKey: 1, topicQuestionNo: 1 },
++        { name: "ncert_subject_slot_v1", unique: true, partialFilterExpression: { source: NCERT_SOURCE, ncertSubjectUpload: true } },
++      );
++      await logAdminAction(data.token, "bulkUploadNcertQuestions", {
++        subject: data.subject, chapter: data.chapter, classLevel: data.classLevel, count: docs.length,
++      }, "Questions");
++    }
++    try {
++      await collection.insertMany(docs, { ordered: true });
++    } finally {
++      clearNcertTreeCache(); // An ordered insert can partially succeed.
++    }
+     return { ok: true as const, dryRun: false, inserted: docs.length, ...summary, errors: [] };
+   });
+ 
+diff --git a/tests/ncert-subject-import.test.ts b/tests/ncert-subject-import.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3481aacc404596fba43b60e0281c3ce8e93dbd19
+--- /dev/null
++++ b/tests/ncert-subject-import.test.ts
+@@ -0,0 +1,63 @@
++// Run with node --test tests/ncert-subject-import.test.ts on Node 24.
++import test from "node:test";
++import assert from "node:assert/strict";
++import { parseSubjectFile } from "../src/lib/ncert-subject-import.ts";
++import { NEET_SYLLABUS } from "../src/lib/neet-syllabus.ts";
++
++function block(classLevel: "11" | "12", n = 1) {
++  const chapter = NEET_SYLLABUS.Physics![classLevel][0];
++  return {
++    classLevel,
++    chapter: chapter.chapter,
++    questions: Array.from({ length: n }, (_, i) => ({
++      body: `Question ${classLevel} / ${i}`,
++      topic: chapter.topics[0],
++      type: "integer",
++      correctAnswer: i,
++      solution: "Sample working",
++    })),
++  };
++}
++function parse(...chapters: unknown[]) {
++  return parseSubjectFile(JSON.stringify({ subject: "Physics", chapters }), NEET_SYLLABUS);
++}
++
++test("both classes preserve question order and chapter-relative row offsets", () => {
++  const file = parse(block("11", 1001), block("12", 3));
++  assert.deepEqual(file.counts, { "11": 1001, "12": 3 });
++  assert.equal(file.chapterCount, 2);
++  assert.equal(file.topicCount, 2);
++  assert.deepEqual(
++    file.batches.map((b) => [b.offset, b.questions.length]),
++    [
++      [0, 1000],
++      [1000, 1],
++      [0, 3],
++    ],
++  );
++  assert.deepEqual(file.batches[1].questions[0], block("11", 1001).questions[1000]);
++});
++
++test("byte limit also splits batches below the question limit", () => {
++  const chapter = block("11", 2);
++  for (const row of chapter.questions) row.body += "x".repeat(800000);
++  assert.equal(parse(chapter).batches.length, 2);
++  chapter.questions[0].body += "x".repeat(800000);
++  assert.throws(() => parse(chapter), /too large/);
++});
++
++test("reject mixed subjects, incorrect class and unknown topic", () => {
++  const chapter = block("11");
++  assert.throws(() => parse({ ...chapter, subject: "Chemistry" }), /subject/);
++  assert.throws(() => parse({ ...chapter, classLevel: "12" }), /syllabus/);
++  chapter.questions[0].topic = "Wrong topic";
++  assert.throws(() => parse(chapter), /exact topic/);
++});
++
++test("reject a repeated block or question even across classes", () => {
++  assert.throws(() => parse(block("11"), block("11")), /twice/);
++  const one = block("11"),
++    two = block("12");
++  two.questions[0].body = one.questions[0].body + " ";
++  assert.throws(() => parse(one, two), /repeats/);
++});

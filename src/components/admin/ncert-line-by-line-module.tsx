@@ -4,6 +4,7 @@ import { chaptersFor, toSyllabusSubject, type Syllabus } from "@/lib/ncert-sylla
 import { getNcertSyllabus, getNcertTopicCounts, getNcertVisibilityAdmin, setNcertVisibility } from "@/server-functions/ncert-line-admin";
 import { NCERT_SUBJECTS, type NcertClassLevel, type NcertSubject, type NcertVisibility } from "@/lib/ncert-line-types";
 import { NcertQuestionJsonUpload } from "@/components/admin/ncert-question-json-upload";
+import { NcertSubjectJsonUpload } from "@/components/admin/ncert-subject-json-upload";
 import { NcertQuestionManager } from "@/components/admin/ncert-question-manager";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
   const [countsLoading, setCountsLoading] = useState(false);
   // Bumped after an upload so the "Manage uploaded questions" list reloads.
   const [listVersion, setListVersion] = useState(0);
+  const [subjectBusy, setSubjectBusy] = useState(false);
 
   // Syllabus loads once.
   useEffect(() => {
@@ -64,7 +66,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
       setCountsLoading(false);
     }
   };
-  useEffect(() => { void loadCounts(); }, [subject, chapter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadCounts(); }, [subject, chapter, listVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const countByTopic = useMemo(() => new Map(counts.map((c) => [c.topic.toLowerCase(), c.count])), [counts]);
   const chapterTotal = counts.reduce((n, c) => n + c.count, 0);
@@ -81,12 +83,20 @@ export function NcertLineByLineModule({ adminUser }: Props) {
           <h1 className="font-display text-2xl font-bold tracking-tight">NCERT Line by Line</h1>
         </div>
         <p className="mt-1 text-sm text-foreground/60">
-          A new, topic-tagged NEET question bank — built straight from NCERT, line by line. Pick a chapter, pick the topics it
-          covers, then drop in a JSON file. Counts update automatically as you go.
+          Import a subject across Classes 11 and 12, or work with one chapter and its topics below.
         </p>
       </div>
 
       <NcertVisibilityCard adminUser={adminUser} />
+
+      {syllabus && (
+        <NcertSubjectJsonUpload
+          adminUser={adminUser}
+          syllabus={syllabus}
+          onBusy={setSubjectBusy}
+          onImported={() => setListVersion((v) => v + 1)}
+        />
+      )}
 
       {loadError && (
         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -98,7 +108,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
       {!syllabus ? (
         <div className="py-16 text-center text-sm text-foreground/50">Loading the NEET syllabus…</div>
       ) : (
-        <div className="clay-sm rounded-2xl p-4 sm:p-5">
+        <div inert={subjectBusy} className="clay-sm rounded-2xl p-4 sm:p-5 inert:opacity-50">
           <h2 className="text-sm font-bold">1. Pick a chapter</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <Field label="Subject">
@@ -166,10 +176,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
                   classLevel={classLevel}
                   chapter={chapterHit.chapter}
                   topics={selectedTopics}
-                  onImported={async () => {
-                    await loadCounts();
-                    setListVersion((v) => v + 1);
-                  }}
+                  onImported={() => setListVersion((v) => v + 1)}
                 />
               </div>
 

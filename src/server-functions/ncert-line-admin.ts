@@ -126,6 +126,16 @@ function normalizeRow(raw: unknown, topics: string[]): { row?: Row; errors: stri
   return { errors, row: { topic, body, type, options, correctOption, correctAnswer, solution, difficulty } };
 }
 
+// Subject imports can be retried after disconnects. A matching stem with changed
+// content requires a deliberate edit in the manager. Never replace a student's question.
+function sameQuestion(old: Record<string, unknown>, row: Row) {
+  const options = old.options as Row["options"];
+  return old.topic === row.topic && old.type === row.type && old.solution === row.solution &&
+    old.difficulty === row.difficulty && (row.type === "integer"
+      ? old.correctAnswer === row.correctAnswer
+      : old.correctOption === row.correctOption && OPTION_KEYS.every((k) => options?.[k] === row.options?.[k]));
+}
+
 export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
   .validator(
     (data: {
@@ -138,11 +148,15 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
       questions: unknown[];
       /** Validate and report only — write nothing. */
       dryRun?: boolean;
+      /** Optional for the original single chapter uploader. */
+      subjectImport?: boolean;
+      expectedNew?: number;
     }) => data,
   )
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    await logAdminAction(data.token, "bulkUploadNcertQuestions", data, "Questions");
+    const subjectImport = data.subjectImport === true;
+    if (!subjectImport) await logAdminAction(data.token, "bulkUploadNcertQuestions", data, "Questions");
 
     if (!NCERT_SUBJECTS.includes(data.subject as (typeof NCERT_SUBJECTS)[number])) throw new Error("Pick a subject.");
     if (data.classLevel !== "11" && data.classLevel !== "12") throw new Error("Pick a class (11 or 12).");
@@ -156,27 +170,60 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
     const chapterHit = findNeetChapter(syllabus, data.subject, data.classLevel, data.chapter);
     if (!chapterHit) throw new Error(`"${data.chapter}" isn't a ${data.subject} chapter for Class ${data.classLevel} in the NEET syllabus.`);
     // Only topics that really belong to this chapter (canonical spelling) can be used.
-    const topics = data.topics
+    if (subjectImport && chapterHit.chapter !== data.chapter) throw new Error("Chapter changed. Check the current syllabus.");
+    const topics = subjectImport ? chapterHit.topics : data.topics
       .map((t) => chapterHit.topics.find((ct) => syllabusKey(ct) === syllabusKey(t)))
       .filter((t): t is string => Boolean(t));
     if (topics.length === 0) throw new Error("None of the selected topics belong to this chapter.");
 
+    const existing = await db
+      .collection("questions")
+      .find({ source: NCERT_SOURCE, subject: data.subject, chapterKey: chapterHit.chapter.toLowerCase() },
+        { projection: subjectImport
+          ? { topic: 1, topicQuestionNo: 1, classLevel: 1, body: 1, type: 1, options: 1, correctOption: 1, correctAnswer: 1, solution: 1, difficulty: 1 }
+          : { topic: 1, topicQuestionNo: 1 } })
+      .toArray();
+    const byBody = new Map<string, (typeof existing)[number][]>();
+    if (subjectImport) {
+      for (const doc of existing) {
+        const key = String(doc.body ?? "").trim();
+        const matches = byBody.get(key) ?? [];
+        matches.push(doc);
+        byBody.set(key, matches);
+      }
+    }
+
     const rowErrors: { row: number; messages: string[] }[] = [];
     const rows: Row[] = [];
+    const seen = new Set<string>();
+    let skipped = 0;
     data.questions.forEach((raw, i) => {
-      const res = normalizeRow(raw, topics);
-      if (res.errors.length) rowErrors.push({ row: i + 1, messages: res.errors });
-      if (res.row) rows.push(res.row);
+      const { row, errors } = normalizeRow(raw, topics);
+      if (row && subjectImport) {
+        const input = raw as Record<string, unknown>;
+        if (input.topic !== row.topic) errors.push("Check the exact topic in the current syllabus.");
+        if (row.type === "integer" && typeof input.correctAnswer === "string" && !input.correctAnswer.trim()) {
+          errors.push("A blank answer is not zero.");
+        }
+        if (row.type === "mcq" && new Set(Object.values(row.options!)).size < 4) errors.push("Use four distinct options.");
+        if (seen.has(row.body)) errors.push("Duplicate question in this batch.");
+        seen.add(row.body);
+        const matches = byBody.get(row.body);
+        if (matches && !errors.length) {
+          if (matches.length === 1 && matches[0].classLevel === data.classLevel && sameQuestion(matches[0], row)) {
+            skipped++;
+            return;
+          }
+          errors.push("Question text already exists with conflicting content or multiple copies. Review it in the chapter manager.");
+        }
+      }
+      if (errors.length) rowErrors.push({ row: i + 1, messages: errors });
+      else if (row) rows.push(row);
     });
 
     const perTopic = new Map<string, number>();
     for (const r of rows) perTopic.set(r.topic, (perTopic.get(r.topic) ?? 0) + 1);
-
     // Numbering per topic continues after what's already there.
-    const existing = await db
-      .collection("questions")
-      .find({ source: NCERT_SOURCE, subject: data.subject, chapterKey: chapterHit.chapter.toLowerCase() }, { projection: { topic: 1, topicQuestionNo: 1 } })
-      .toArray();
     const startByTopic = new Map<string, number>();
     const byTopic = [...perTopic.keys()].map((topic) => {
       const mine = existing.filter((e) => e.topic === topic);
@@ -186,13 +233,18 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
       return { topic, count, startNo, endNo: startNo + count - 1 };
     });
 
-    const summary = { total: data.questions.length, mcq: rows.filter((r) => r.type === "mcq").length, integer: rows.filter((r) => r.type === "integer").length, byTopic };
+    const summary = { total: data.questions.length, skipped, mcq: rows.filter((r) => r.type === "mcq").length, integer: rows.filter((r) => r.type === "integer").length, byTopic };
 
-    if (rowErrors.length > 0 || rows.length !== data.questions.length) {
+    if (rowErrors.length > 0 || rows.length + skipped !== data.questions.length) {
       return { ok: false as const, inserted: 0, ...summary, errors: rowErrors };
     }
 
     if (data.dryRun) return { ok: true as const, dryRun: true, inserted: 0, ...summary, errors: [] };
+
+    if (subjectImport && data.expectedNew !== rows.length) {
+      throw new Error("The bank changed after validation. Validate the file again.");
+    }
+    if (!rows.length) return { ok: true as const, dryRun: false, inserted: 0, ...summary, errors: [] };
 
     const now = new Date();
     const nextNo = new Map(startByTopic);
@@ -202,6 +254,7 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
       return {
         source: NCERT_SOURCE,
         isPYQ: false,
+        ...(subjectImport ? { ncertSubjectUpload: true } : {}),
         subject: data.subject,
         classLevel: data.classLevel,
         chapter: chapterHit.chapter,
@@ -218,8 +271,23 @@ export const bulkUploadNcertQuestions = createServerFn({ method: "POST" })
       };
     });
 
-    await db.collection("questions").insertMany(docs, { ordered: true });
-    clearNcertTreeCache();
+    const collection = db.collection("questions");
+    if (subjectImport) {
+      // Concurrent retries must not occupy the same topic slot. The partial
+      // index leaves legacy documents, tests and PYQs outside its constraint.
+      await collection.createIndex(
+        { subject: 1, classLevel: 1, chapterKey: 1, topicKey: 1, topicQuestionNo: 1 },
+        { name: "ncert_subject_slot_v1", unique: true, partialFilterExpression: { source: NCERT_SOURCE, ncertSubjectUpload: true } },
+      );
+      await logAdminAction(data.token, "bulkUploadNcertQuestions", {
+        subject: data.subject, chapter: data.chapter, classLevel: data.classLevel, count: docs.length,
+      }, "Questions");
+    }
+    try {
+      await collection.insertMany(docs, { ordered: true });
+    } finally {
+      clearNcertTreeCache(); // An ordered insert can partially succeed.
+    }
     return { ok: true as const, dryRun: false, inserted: docs.length, ...summary, errors: [] };
   });
 
