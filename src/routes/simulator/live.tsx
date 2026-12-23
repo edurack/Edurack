@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { usePreferredExam } from "@/components/landing/use-preferred-exam";
 import { pageHead } from "@/lib/seo";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { IconClock as Clock, IconX as X, IconTrophy as Trophy, IconCircleCheck as CheckCircle2, IconCircleX as XCircle, IconLogin as LogIn, IconSchool as GraduationCap, IconSparkles as Sparkles } from "@tabler/icons-react";
@@ -106,6 +107,7 @@ type DemoResult = {
 };
 
 function SimulatorLivePage() {
+  const [preferred, chooseExam] = usePreferredExam("demo");
   const [phase, setPhase] = useState<"select" | "test" | "result">("select");
   const [track, setTrack] = useState<Track | null>(null);
 
@@ -130,6 +132,7 @@ function SimulatorLivePage() {
     activeSubject === SUBJECTS[SUBJECTS.length - 1] && currentIndex === subjectQuestions.length - 1;
 
   function startTrack(t: Track) {
+    chooseExam(t === "PCB" ? "neet" : "jee");
     const subjects = TRACK_SUBJECTS[t];
     const questions = demoQuestions.filter((q) => subjects.includes(q.subject));
     const initialStatuses: Record<string, QuestionStatus> = {};
@@ -270,11 +273,12 @@ function SimulatorLivePage() {
             Which track are you preparing for?
           </h1>
           <p className="mt-2 text-sm text-foreground/60">
-            20 minutes · 30 questions · Physics &amp; Chemistry are common to both.
+            30 questions in 20 minutes. Choose a track to start the timer.
           </p>
           <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               onClick={() => startTrack("PCB")}
+              style={preferred === "neet" ? undefined : { background: "var(--sky-soft)", color: "inherit" }}
               className="clay-btn flex flex-col items-center gap-1 rounded-2xl px-4 py-6 text-center"
             >
               <span className="text-base font-bold">NEET Track</span>
@@ -282,8 +286,8 @@ function SimulatorLivePage() {
             </button>
             <button
               onClick={() => startTrack("PCM")}
+              style={preferred === "jee" ? undefined : { background: "var(--sky-soft)", color: "inherit" }}
               className="clay-btn flex flex-col items-center gap-1 rounded-2xl px-4 py-6 text-center"
-              style={{ background: "var(--sky-soft)", color: "inherit" }}
             >
               <span className="text-base font-bold">JEE Track</span>
               <span className="text-xs font-normal opacity-80">Physics · Chemistry · Mathematics</span>
@@ -588,11 +592,12 @@ function DemoResultView({ result, track, saving }: { result: DemoResult; track: 
               Login / Sign Up
             </Link>
             <Link
-              to="/auth"
+              to="/pyq"
+              search={{ exam: track === "PCB" ? "neet" : "jee" }}
               className="clay-btn-ghost flex flex-col items-center gap-2 rounded-2xl px-4 py-5 text-center text-sm font-bold"
             >
               <Compass className="h-5 w-5" />
-              See More Tests
+              Practise by chapter
             </Link>
             <Link
               to="/"

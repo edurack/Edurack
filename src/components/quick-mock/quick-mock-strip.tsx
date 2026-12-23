@@ -17,11 +17,11 @@ export function QuickMockStrip({ source, exam, lead, className }: { source: Quic
   const onClick = () => trackQuickMockClick(source, { signed_in: Boolean(user) });
   // A visitor who isn't signed in goes to sign-up first and comes straight back to the Quick Mock afterwards.
   const link = user ? (
-    <Link to="/pyq-drill" search={quickMockSearch({ src: source })} onClick={onClick} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 text-sm font-bold text-primary hover:underline">
+    <Link to="/pyq-drill" search={quickMockSearch({ src: source, exam })} onClick={onClick} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 text-sm font-bold text-primary hover:underline">
       Take a Quick Mock <ArrowRight className="h-4 w-4" aria-hidden />
     </Link>
   ) : (
-    <Link to="/auth" search={{ tab: "signup", redirect: `/pyq-drill?src=${source}` }} onClick={onClick} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 text-sm font-bold text-primary hover:underline">
+    <Link to="/auth" search={{ tab: "signup", redirect: `/pyq-drill?src=${source}${exam ? "&exam=" + encodeURIComponent(exam) : ""}` }} onClick={onClick} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 text-sm font-bold text-primary hover:underline">
       Take a Quick Mock <ArrowRight className="h-4 w-4" aria-hidden />
     </Link>
   );

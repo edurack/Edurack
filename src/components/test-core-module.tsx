@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { IconLoader2 as Loader2, IconClipboardList as ClipboardList, IconTag as Tag, IconFileText as FileText, IconPencil as Pencil } from "@tabler/icons-react";
 import { Scale, CalendarRange, Timer } from "lucide-react"; // TODO: no Tabler mapping found yet
@@ -148,47 +149,50 @@ function SubjectWeightageEditor({
   );
 }
 
-export function TestCoreModule({ adminUser }: { adminUser: AdminUser }) {
+export function TestCoreModule({ adminUser,initialBundle }: { adminUser: AdminUser;initialBundle?:string }) {
   const [bundles, setBundles] = useState<BundleOption[] | null>(null);
   const [bundleId, setBundleId] = useState("");
   const [tests, setTests] = useState<TestCoreRow[] | null>(null);
 
+  const [failure, setFailure] = useState(false);
+  const [retry,setRetry] = useState(0);
+  const [version,setVersion] = useState(0);
+  const [listFailure,setListFailure] = useState(false);
+  const [managing,setManaging] = useState(false);
   useEffect(() => {
-  (async () => {
-    const token = await adminUser.getIdToken();
-    const { bundles: rows } = await listBundles({ data: { token } });
-    setBundles(rows.map((b) => ({ id: b.id, title: b.title, kind: b.kind })));
-  })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [adminUser]);
+    let stale=false;
+    setFailure(false);
+    adminUser.getIdToken().then(token=>listBundles({data:{token}})).then(({bundles:rows})=>{
+      if(stale)return;
+      setBundles(rows.map(({id,title,kind})=>({id,title,kind})));
+      if(initialBundle && rows.some(row=>row.id===initialBundle))setBundleId(initialBundle);
+    }).catch(()=>{if(!stale)setFailure(true)});
+    return ()=>{stale=true};
+  },[adminUser,initialBundle,retry]);
 
-  async function refreshTests() {
-    if (!bundleId) {
-      setTests(null);
-      return;
-    }
-    const token = await adminUser.getIdToken();
-    const { testCores } = await listTestCoresForBundle({ data: { token, bundleId } });
-    setTests(testCores as TestCoreRow[]);
-  }
-
-  useEffect(() => {
-    refreshTests();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bundleId]);
+  useEffect(()=>{
+    if(!managing||!bundleId)return;
+    let stale=false;
+    setListFailure(false);setTests(null);
+    adminUser.getIdToken().then(token=>listTestCoresForBundle({data:{token,bundleId}})).then(({testCores})=>{
+      if(!stale)setTests(testCores as TestCoreRow[]);
+    }).catch(()=>{if(!stale)setListFailure(true)});
+    return ()=>{stale=true};
+  },[bundleId,adminUser,managing,version]);
 
   return (
     <div>
       <ModuleHeader
-        title="Test Core Manager"
-        subtitle="Map individual mock tests inside a bundle — subjects, weightage, duration, live windows, and instructions."
+        title="Mock tests"
+        subtitle="Choose the bundle students will use to access this test."
       />
 
       <div className="clay mb-6 p-5 sm:p-6">
-        <ClayField label="Parent bundle">
-          <select
+        {failure ? <p role="alert">Couldn’t load bundles. <button className="admin-control" onClick={()=>setRetry(v=>v+1)}>Try again</button></p> : <>
+        <ClayField label="Bundle">
+          <select aria-label="Bundle" disabled={!bundles?.length}
             value={bundleId}
-            onChange={(e) => setBundleId(e.target.value)}
+            onChange={(e) => {setBundleId(e.target.value);setTests(null);setListFailure(false)}}
             className={inputClass + " appearance-none"}
           >
             <option value="">{bundles === null ? "Loading…" : "Select a bundle to begin"}</option>
@@ -199,6 +203,10 @@ export function TestCoreModule({ adminUser }: { adminUser: AdminUser }) {
             ))}
           </select>
         </ClayField>
+        {bundles && !bundles.length && <p className="mt-3 text-sm">Create your first bundle to add tests.</p>}
+        {initialBundle && bundles?.length && !bundleId && !bundles.some(b=>b.id===initialBundle) ? <p role="alert">This bundle is unavailable. Choose another.</p>:null}
+        <Link className="ed-inline" to="/admin/dashboard" search={{tab:"bundles"}}>Create a new bundle →</Link>
+        </>}
       </div>
 
       {bundleId && (
@@ -214,8 +222,15 @@ export function TestCoreModule({ adminUser }: { adminUser: AdminUser }) {
         </p>
       </div>
     )}
-    <TestCoreCreationForm bundleId={bundleId} adminUser={adminUser} onCreated={refreshTests} />
-    <TestCoreList tests={tests} adminUser={adminUser} onSaved={refreshTests} />
+    <div className="ed-modes" role="group" aria-label="Test actions">
+     <button aria-pressed={!managing} onClick={()=>setManaging(false)}>Create test</button>
+     <button aria-pressed={managing} onClick={()=>setManaging(true)}>Existing tests</button>
+    </div>
+    <div hidden={managing}>
+      <TestCoreCreationForm key={bundleId} bundleId={bundleId} adminUser={adminUser} onCreated={()=>setVersion(v=>v+1)} />
+    </div>
+    {managing && (listFailure ? <div role="alert">Couldn’t load tests. <button className="admin-control" onClick={()=>setVersion(v=>v+1)}>Try again</button></div> :
+     <TestCoreList key={bundleId} tests={tests} adminUser={adminUser} onSaved={()=>setVersion(v=>v+1)} />)}
   </>
 )}
     </div>
@@ -243,7 +258,7 @@ function TestCoreCreationForm({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [createdId, setCreatedId] = useState("");
 
   const parsedSubjects = parseSubjectTags(subjectTagsRaw);
 
@@ -273,7 +288,7 @@ function TestCoreCreationForm({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setSuccess(false);
+    setCreatedId("");
 
     if (!name.trim()) return setError("Enter a test name.");
     const total = Number(totalQuestions);
@@ -298,7 +313,7 @@ function TestCoreCreationForm({
     setSaving(true);
     try {
       const token = await adminUser.getIdToken();
-      await createTestCore({
+      const created = await createTestCore({
         data: {
           token,
           testCore: {
@@ -314,7 +329,7 @@ function TestCoreCreationForm({
           },
         },
       });
-      setSuccess(true);
+      setCreatedId(created.id);
       resetForm();
       onCreated();
     } catch (err) {
@@ -329,7 +344,7 @@ function TestCoreCreationForm({
       <div className="mb-4 flex items-center gap-2">
         <ClipboardList className="h-4 w-4 text-foreground/60" />
         <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">
-          Append a test to this bundle
+          Create a test in this bundle
         </h2>
       </div>
 
@@ -409,10 +424,11 @@ function TestCoreCreationForm({
             {error}
           </p>
         )}
-        {success && (
-          <p className="rounded-2xl bg-[var(--mint-soft)]/60 px-4 py-2 text-xs font-medium text-foreground">
-            Test appended to bundle.
-          </p>
+        {createdId && (
+          <div role="status" className="ed-saved">
+            <strong>Test created.</strong>
+            <Link to="/admin/dashboard" search={{tab:"questions", bundleId, testId:createdId}}>Add questions to this test →</Link>
+          </div>
         )}
 
         <button
@@ -420,7 +436,7 @@ function TestCoreCreationForm({
           disabled={saving}
           className="clay-btn flex items-center justify-center gap-2 rounded-full px-6 py-2.5 text-sm font-semibold disabled:opacity-70"
         >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Append test to bundle"}
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create mock test"}
         </button>
       </form>
     </div>
@@ -529,7 +545,7 @@ function TestCoreList({
           <Loader2 className="h-5 w-5 animate-spin text-foreground/40" />
         </div>
       ) : tests.length === 0 ? (
-        <p className="text-sm text-foreground/60">No tests appended to this bundle yet.</p>
+        <p className="text-sm text-foreground/60">No tests yet. Select Create test to add one.</p>
       ) : (
         <ul className="space-y-2">
           {tests.map((t) => (
@@ -612,8 +628,8 @@ function TestCoreList({
                   </div>
                 </div>
               ) : (
-                <div className="flex items-start justify-between gap-3">
-                  <div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-auto">
                     <p className="text-sm font-semibold text-foreground">{t.name}</p>
                     <p className="mt-0.5 text-xs text-foreground/50">
                       {t.totalQuestions} questions · {t.durationMinutes ?? "—"} min · {t.subjects.join(", ")}
@@ -622,6 +638,7 @@ function TestCoreList({
                       Live {new Date(t.liveStart).toLocaleString()} → {new Date(t.liveEnd).toLocaleString()}
                     </p>
                   </div>
+                  <Link className="ed-inline" to="/admin/dashboard" search={{tab:"questions",bundleId:t.bundleId,testId:t.id}}>Add questions</Link>
                   <button
                     onClick={() => startEdit(t)}
                     className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--sky-deep)] hover:underline"

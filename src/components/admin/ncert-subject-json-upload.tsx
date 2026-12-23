@@ -120,34 +120,19 @@ export function NcertSubjectJsonUpload({ adminUser, syllabus, onBusy, onImported
 
   return (
     <section className="clay-sm space-y-3 rounded-2xl p-4 text-sm sm:p-5" aria-busy={busy}>
-      <h2 className="flex items-center gap-2 font-bold">
-        <Upload className="size-4" /> Upload by subject
-      </h2>
-      <p className="text-foreground/70">
-        Choose one Physics, Chemistry, Botany or Zoology file. It can include both classes. Exact
-        matches are skipped. Existing questions stay in place.
-      </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="file"
-          accept=".json,application/json"
-          aria-label="Subject JSON"
-          disabled={busy}
-          className="min-w-0 max-w-full flex-1 basis-60 text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:bg-foreground/5 file:px-3 file:py-2 file:font-semibold"
-          onChange={(e) => {
-            reset();
-            setFile(e.currentTarget.files?.[0]);
-          }}
-        />
-        <button
-          type="button"
-          disabled={!file || busy}
-          onClick={() => void run(false)}
-          className="rounded-xl border px-4 py-2 font-semibold disabled:opacity-50"
-        >
-          Validate file
-        </button>
-      </div>
+      <h2 className="font-bold">Subject JSON</h2>
+      <p className="text-slate-600">Physics, Chemistry, Botany or Zoology. Exact duplicates are skipped.</p>
+      <label className="ed-drop">
+        <input type="file" accept=".json,application/json" aria-label="Subject JSON" disabled={busy}
+          onChange={(e)=>{reset();setFile(e.currentTarget.files?.[0]);}}/>
+        <Upload size={24}/>
+        <strong>{file?.name || "Choose a JSON file or drop it here"}</strong>
+        <span>{file?"Choose another file":"One file up to "+SUBJECT_FILE_MB+" MB"}</span>
+      </label>
+      <button type="button" disabled={!file||busy} onClick={()=>void run(false)}
+        className="clay-btn px-5 py-2 text-sm font-semibold disabled:opacity-50">
+        Validate file
+      </button>
       {progress && (
         <div role="status">
           <p className="text-xs font-semibold">

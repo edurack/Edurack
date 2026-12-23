@@ -235,7 +235,7 @@ function ToastStack() {
 
 // ─── Hero ──────────────────────────────────────────────────────────────────
 const rise = (i: number) => ({
-  initial: { opacity: 0, y: 22 },
+  initial: { opacity: 1, y: 0 },
   animate: { opacity: 1, y: 0 },
   transition: { duration: 0.7, delay: 0.08 * i, ease: [0.22, 1, 0.36, 1] as const },
 });
@@ -262,12 +262,11 @@ export function HeroMotion({ ctaRef }: { ctaRef?: React.RefObject<HTMLDivElement
             <span className="h-2 w-2 rounded-full bg-emerald-500" /> For NEET · JEE aspirants
           </motion.p>
           <motion.h1 {...rise(1)} className="mt-5 font-display text-[2.4rem] leading-[1.06] tracking-tight text-foreground sm:text-6xl">
-            <span className="block font-light">NEET and JEE.</span>
-            <span className="block font-extrabold">Practise it like exam day.</span>
+            <span className="block font-light">{EXAM_DEMOS[exam].label} practice</span>
+            <span className="block text-balance font-extrabold">Start with 5 questions.</span>
           </motion.h1>
           <motion.p {...rise(2)} className="mt-5 max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Exam-format CBT mocks, previous year questions with step-by-step solutions, and mentors who
-            cleared the same exam. Free to start.
+            Try real past papers, check each answer and learn from step-by-step solutions. No login needed for your first five.
           </motion.p>
 
           <motion.div {...rise(3)} role="group" aria-label="Choose your exam" className="mt-6 flex flex-wrap gap-2">
@@ -277,32 +276,27 @@ export function HeroMotion({ ctaRef }: { ctaRef?: React.RefObject<HTMLDivElement
                 type="button"
                 onClick={() => setExam(k)}
                 aria-pressed={exam === k}
-                className={`min-h-11 rounded-full border px-4 text-sm font-bold transition-colors ${
+                className={`min-h-11 min-w-24 rounded-full border px-4 text-sm font-bold transition-colors ${
                   exam === k ? "border-primary bg-primary text-primary-foreground" : "border-border text-foreground/80 hover:border-foreground"
                 }`}
               >
                 {EXAM_DEMOS[k].label}
               </button>
             ))}
-            {["CUET", "IPMAT"].map((n) => (
-              <span key={n} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-dashed border-border px-4 text-sm font-semibold text-muted-foreground">
-                {n} <span className="text-[11px] font-bold uppercase tracking-wide text-primary">Soon</span>
-              </span>
-            ))}
           </motion.div>
 
           <motion.div {...rise(4)} ref={ctaRef} className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <Link to="/pyq" search={{ exam }} className={`${PREMIUM_BTN} sm:min-w-[240px]`}>
+            <Link to="/pyq" search={{ exam, quick: true }} className={`${PREMIUM_BTN} sm:min-w-[240px]`}>
               <Play className="h-4 w-4" /> Start free {EXAM_DEMOS[exam].label} practice
             </Link>
-            <Link to="/auth" search={{ tab: "signup" }} className={GHOST_BTN}>
-              Create free account <ArrowRight className="h-4 w-4" />
+            <Link to="/pyq" search={{ exam }} className={GHOST_BTN}>
+              Choose a chapter <ArrowRight className="h-4 w-4" />
             </Link>
           </motion.div>
           <motion.p {...rise(5)} className="mt-4 text-sm text-muted-foreground">
-            Try your first 5 questions without logging in. A free account saves your progress and unlocks the rest.{" "}
-            <Link to="/auth" search={{ tab: "signin" }} className="inline-flex min-h-11 items-center font-bold text-primary underline-offset-4 hover:underline">
-              Log in
+            Prefer a timed test?{" "}
+            <Link to="/simulator/live" className="inline-flex min-h-11 items-center font-bold text-primary hover:underline">
+              Try the 20-minute demo
             </Link>
           </motion.p>
 

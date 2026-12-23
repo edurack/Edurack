@@ -87,7 +87,7 @@ export const Route = createFileRoute("/")({
   head: ({ matches }) => {
     // While the Christmas & New Year sale is live (switch + end time live in the root loader), the title, description and share image
     // sell the sale and the NCERT Line by Line launch; when it ends they go back to the normal tags by themselves.
-    const festival = (matches.find((m) => m.routeId === "__root__")?.loaderData as { festival?: FestivalSettings } | undefined)?.festival;
+    const festival = (matches.find((m) => String(m.routeId) === "__root__")?.loaderData as { festival?: FestivalSettings } | undefined)?.festival;
     const sale = festivalLandingSeo(festival);
     return pageHead({
       title: sale?.title ?? "NEET & JEE CBT Practice + Mentors | Edurack",
@@ -104,12 +104,14 @@ export const Route = createFileRoute("/")({
     return {
       mentorsPromise: listMentorsForLanding().then(
         (res) => res.mentors as LandingMentor[],
+        () => [],
       ),
       // Same streamed-promise pattern as mentors above: the homepage shell
       // ships immediately and the blog rail resolves in behind it, rather
       // than blocking FCP on a Mongo round trip nothing above the fold needs.
       postsPromise: listPublishedPosts({ data: { page: 1 } }).then(
         (res) => res.posts.slice(0, 3),
+        () => [],
       ),
     };
   },
@@ -345,6 +347,20 @@ const socialLinks = [
 
 function Index() {
   const ctaRef = useRef<HTMLDivElement>(null);
+  // Keep existing bookmarks to sections inside the resource disclosure usable.
+  useEffect(() => {
+    function revealSection() {
+      const element = document.getElementById(window.location.hash.slice(1));
+      const details = element?.closest("details");
+      if (details && !details.open) {
+        details.open = true;
+        element?.scrollIntoView();
+      }
+    }
+    revealSection();
+    window.addEventListener("hashchange", revealSection);
+    return () => window.removeEventListener("hashchange", revealSection);
+  }, []);
   // Favicon links. (The Organization JSON-LD used to be injected here, client-side only; it is now
   // server-rendered from landingJsonLd() so crawlers that skip JavaScript can read it.)
   useEffect(() => {
@@ -401,23 +417,28 @@ function Index() {
         <Header />
         <main>
           <HeroMotion ctaRef={ctaRef} />
-          <FestivalSaleSection />
-          <AnswerSection />
-          <ExamsSection />
-          <ToolsSection />
-          <QuickMockSection />
-          <LandingFreeSessionsSection />
           <LoopSection />
           <SimulatorSection />
-          <MentorShowcase />
           <FeaturesSection />
+          <FestivalSaleSection />
+          <QuickMockSection />
+          <LandingFreeSessionsSection />
+          <MentorShowcase />
           <LandingProSection />
-          <BlogShowcase />
-          <FreeResourcesSection />
           <FaqSection />
-          <WhatsNewSection />
-          <MentorBanner />
-          <CareersStrip />
+          <details className="group mx-auto max-w-6xl border-y border-border">
+            <summary className="cursor-pointer px-5 py-6 text-base font-bold text-primary">Explore exam guides, study tools and updates</summary>
+            <AnswerSection />
+            <ExamsSection />
+            <ToolsSection />
+            <FreeResourcesSection />
+            <BlogShowcase />
+            <WhatsNewSection />
+          </details>
+          <div id="marketplace" className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-6 px-4 pt-8 text-sm font-semibold text-primary">
+            <Link className="inline-flex min-h-11 items-center" to="/join-mentor">Become a mentor</Link>
+            <Link className="inline-flex min-h-11 items-center" to="/join-intern">Apply for an internship</Link>
+          </div>
           <FinalCta />
         </main>
         <Footer />
@@ -435,7 +456,7 @@ function Rise({ children, delay = 0, className = "" }: { children: ReactNode; de
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y: 28 }}
+      initial={{ opacity: 1, y: 0 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-70px" }}
       transition={{ duration: 0.7, delay, ease: EASE }}
@@ -454,10 +475,10 @@ function Title({ light, bold, dark = false }: { light: string; bold: string; dar
   );
 }
 
-const shownNav = navLinks.filter((l) => ["Mentors", "Features", "Join as Mentor", "Mentor Sessions", "Blog", "Contact"].includes(l.label));
+const shownNav = navLinks.filter((l) => ["CBT Simulator", "Mentors", "Features", "Blog"].includes(l.label));
 
 // Two more links that fit in the header from the xl breakpoint up; the mobile menu always shows them.
-const extraNav = navLinks.filter((l) => ["Free Tools", "What's New"].includes(l.label));
+const extraNav = navLinks.filter((l) => ["Free Tools", "Contact"].includes(l.label));
 
 function NavItem({ link, onClick, extraClass = "" }: { link: NavLink; onClick?: () => void; extraClass?: string }) {
   const cls = `inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-sm font-semibold text-foreground/70 transition-colors hover:text-foreground lg:px-3 xl:px-4 ${extraClass}`;
@@ -510,7 +531,7 @@ function Header() {
           </button>
         </div>
       </div>
-      <div className={`overflow-hidden border-border transition-all duration-300 lg:hidden ${open ? "max-h-96 border-t" : "max-h-0"}`}>
+      <div inert={!open} className={`overflow-hidden border-border transition-all duration-300 lg:hidden ${open ? "max-h-96 border-t" : "max-h-0"}`}>
         <nav className={`${WRAP} flex flex-col py-2`}>
           {[...shownNav, ...extraNav].map((l) => <NavItem key={l.label} link={l} onClick={() => setOpen(false)} />)}
         </nav>
@@ -520,6 +541,7 @@ function Header() {
 }
 
 function MobileDock({ ctaRef }: { ctaRef: RefObject<HTMLDivElement | null> }) {
+  const [exam] = usePreferredExam("dock");
   const [show, setShow] = useState(false);
   const { user } = useAuth();
   useEffect(() => {
@@ -530,7 +552,7 @@ function MobileDock({ ctaRef }: { ctaRef: RefObject<HTMLDivElement | null> }) {
     return () => io.disconnect();
   }, [ctaRef]);
   return (
-    <div
+    <div inert={!show}
       className={`fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/90 px-3 pt-2 backdrop-blur-xl transition-transform duration-300 md:hidden ${show ? "translate-y-0" : "translate-y-full"}`}
       style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
     >
@@ -539,7 +561,7 @@ function MobileDock({ ctaRef }: { ctaRef: RefObject<HTMLDivElement | null> }) {
       ) : (
         <div className="grid grid-cols-[1fr_1.5fr] gap-2">
           <Link to="/auth" search={{ tab: "signin" }} className={GHOST_BTN}>Log in</Link>
-          <Link to="/auth" search={{ tab: "signup" }} className={PREMIUM_BTN}>Start free</Link>
+          <Link to="/pyq" search={{ exam, quick: true }} className={PREMIUM_BTN}>Start practice</Link>
         </div>
       )}
     </div>
@@ -821,7 +843,7 @@ function SimulatorSection() {
   const demo = EXAM_DEMOS[exam];
   const rows = demo.report.map((r) => ({ s: r.s, t: toneOf(r.v).word, c: toneOf(r.v).text, w: r.v }));
   return (
-    <section id="simulator" className="py-20 sm:py-28">
+    <section id="simulator" className="scroll-mt-20 py-20 sm:py-28">
       <div className={WRAP}>
         <Rise className="max-w-2xl">
           <Title light="Train for the screen" bold="you'll face on exam day." />
@@ -888,7 +910,7 @@ function MentorAvatar({ src, name }: { src: string | null; name: string }) {
 function MentorShowcase() {
   const { mentorsPromise } = Route.useLoaderData();
   return (
-    <section id="mentors" className="border-y border-border bg-secondary/50 py-20 sm:py-28">
+    <section id="mentors" className="scroll-mt-20 border-y border-border bg-secondary/50 py-20 sm:py-28">
       <div className={WRAP}>
         <Rise className="max-w-2xl">
           <Title light="Learn from someone" bold="who has done it." />
@@ -903,7 +925,7 @@ function MentorShowcase() {
 }
 
 function MentorsResolved({ mentors }: { mentors: LandingMentor[] }) {
-  if (!mentors.length) return <p className="mt-10 rounded-2xl border border-dashed border-border p-8 text-muted-foreground">Mentors are being onboarded right now. Check back shortly.</p>;
+  if (!mentors.length) return <p className="mt-10 rounded-2xl border border-dashed border-border p-8 text-muted-foreground">Mentor profiles are unavailable right now. Check back shortly.</p>;
   return (
     <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {mentors.map((m, i) => (
@@ -946,7 +968,7 @@ const alsoOn = ["Lecture library", "Free mentor sessions", "Certificate verifica
 
 function FeaturesSection() {
   return (
-    <section id="features" className="py-20 sm:py-28">
+    <section id="features" className="scroll-mt-20 py-20 sm:py-28">
       <div className={WRAP}>
         <Rise className="max-w-2xl"><Title light="Everything to know" bold="where you stand." /></Rise>
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1056,6 +1078,7 @@ function CareersStrip() {
 }
 
 function FinalCta() {
+  const [exam] = usePreferredExam("footer");
   const { user } = useAuth();
   return (
     <section className="py-20 sm:py-28">
@@ -1070,7 +1093,7 @@ function FinalCta() {
             </>
           ) : (
             <>
-              <Link to="/simulator/live" className={PREMIUM_BTN}>Try the CBT demo <ArrowRight className="h-4 w-4" /></Link>
+              <Link to="/pyq" search={{ exam, quick: true }} className={PREMIUM_BTN}>Start free practice <ArrowRight className="h-4 w-4" /></Link>
               <Link to="/auth" search={{ tab: "signup" }} className={GHOST_BTN}>Create free account</Link>
             </>
           )}
@@ -1108,7 +1131,7 @@ function Footer() {
           {footerColumns.map((c) => (
             <div key={c.title}>
               <p className="font-display text-sm font-bold">{c.title}</p>
-              <ul className="mt-3 space-y-1">{c.links.map((l) => <li key={l.label}><Link to={l.to} className="inline-flex min-h-9 items-center text-sm text-white/60 transition-colors hover:text-white">{l.label}</Link></li>)}</ul>
+              <ul className="mt-3 space-y-1">{c.links.map((l) => <li key={l.label}><Link to={l.to} search={l.to === "/pyq" ? { exam: c.title.startsWith("JEE") ? "jee" : "neet" } : undefined} className="inline-flex min-h-9 items-center text-sm text-white/60 transition-colors hover:text-white">{l.label}</Link></li>)}</ul>
             </div>
           ))}
         </div>
@@ -1116,4 +1139,4 @@ function Footer() {
       </div>
     </footer>
   );
-}
+}

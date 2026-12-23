@@ -20,6 +20,9 @@ export function SessionSummary({
   streak,
   weakAttemptId,
   showQuickMock = true,
+  exam,
+  reviewCount = 0,
+  onReview,
   onDone,
 }: {
   title: string;
@@ -28,6 +31,9 @@ export function SessionSummary({
   weakAttemptId?: string;
   /** False for revision sessions, where the next step is the notebook rather than a mock. */
   showQuickMock?: boolean;
+  exam?: string | null;
+  reviewCount?: number;
+  onReview?: () => void;
   onDone: () => void;
 }) {
   const { user } = useAuth();
@@ -84,12 +90,17 @@ export function SessionSummary({
           )}
         </div>
 
-        <button onClick={onDone} className="clay-btn mt-6 rounded-full px-8 py-3 text-sm font-bold text-white">
-          Done
+        {reviewCount > 0 && onReview && (
+          <button onClick={onReview} className="clay-btn mx-auto mt-6 block min-h-12 rounded-full px-6 text-sm font-bold text-white">
+            Review {reviewCount} {reviewCount === 1 ? "solution" : "solutions"}
+          </button>
+        )}
+        <button onClick={onDone} className={reviewCount ? "mt-2 min-h-11 px-6 text-sm font-bold text-primary" : "clay-btn mt-6 rounded-full px-8 py-3 text-sm font-bold text-white"}>
+          Finish practice
         </button>
 
         {/* Finished a set of questions: a timed test is the natural next step (compact, one line, not a banner). */}
-        {showQuickMock && stats.answered > 0 && <QuickMockStrip source="practice_results" lead="test yourself under time" className="mt-5 text-left" />}
+        {showQuickMock && stats.answered > 0 && <QuickMockStrip exam={exam} source="practice_results" lead="test yourself under time" className="mt-5 text-left" />}
       </div>
 
       {weakAttemptId && upsell && upsell.bundles.length > 0 && (

@@ -1,6 +1,6 @@
 // Step 4 of the NCERT Line by Line admin screen: look through what has been uploaded for the open chapter, fix a
 // question in place, and delete questions: ticked one by one, or every question of a topic at once.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, Pencil, Trash2 } from "lucide-react";
 import { deleteNcertQuestions, listNcertQuestions, updateNcertQuestion, type NcertAdminQuestion } from "@/server-functions/ncert-line-admin";
 import { cn } from "@/lib/utils";
@@ -26,7 +26,7 @@ export function NcertQuestionManager({
   chapter: string;
   /** Every topic of this chapter (canonical spelling), for the filter and the editor's topic list. */
   topics: string[];
-  counts: { topic: string; count: number }[];
+  counts: { topic: string; count: number }[] | null;
   /** Changes when something was uploaded elsewhere on the screen, so this list reloads. */
   reloadSignal: number;
   /** Called after an edit or delete so the topic counts above refresh. */
@@ -35,7 +35,9 @@ export function NcertQuestionManager({
   const [topic, setTopic] = useState("");
   const [items, setItems] = useState<NcertAdminQuestion[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const requestId = useRef(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,16 +48,20 @@ export function NcertQuestionManager({
   // Loads the first page (or the next one) for the current chapter and topic filter.
   const load = useCallback(
     async (more: boolean, skip: number) => {
+      const id = ++requestId.current;
       setLoading(true);
+      setFailed(false);
+      if (!more) { setItems([]); setTotal(0); }
       try {
         const token = await adminUser.getIdToken();
         const res = await listNcertQuestions({ data: { token, subject, chapter, topic: topic || undefined, skip } });
+        if (requestId.current !== id) return;
         setItems((cur) => (more ? [...cur, ...res.questions.filter((q) => !cur.some((c) => c.id === q.id))] : res.questions));
         setTotal(res.total);
-      } catch (err) {
-        fail(err, "Could not load the questions.");
+      } catch {
+        if (requestId.current === id) setFailed(true);
       } finally {
-        setLoading(false);
+        if (requestId.current === id) setLoading(false);
       }
     },
     [adminUser, subject, chapter, topic],
@@ -66,13 +72,14 @@ export function NcertQuestionManager({
     setSelected(new Set());
     setEditing(null);
     void load(false, 0);
+    return () => { requestId.current++; };
   }, [load, reloadSignal]);
   useEffect(() => {
     setTopic("");
     setMsg(null);
   }, [subject, chapter]);
 
-  const countOf = (t: string) => counts.find((c) => c.topic.toLowerCase() === t.toLowerCase())?.count ?? 0;
+  const countOf = (t: string) => counts?.find((c) => c.topic.toLowerCase() === t.toLowerCase())?.count ?? 0;
   const allLoadedSelected = items.length > 0 && items.every((q) => selected.has(q.id));
   const toggle = (id: string) =>
     setSelected((cur) => {
@@ -144,16 +151,16 @@ export function NcertQuestionManager({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <label className="min-w-0 flex-1 sm:max-w-xs">
           <span className="sr-only">Show questions from</span>
-          <select value={topic} onChange={(e) => setTopic(e.target.value)} className={field}>
+          <select disabled={busy} value={topic} onChange={(e) => { setMsg(null); setTopic(e.target.value); }} className={field}>
             <option value="">All topics in this chapter</option>
             {topics.map((t) => (
               <option key={t} value={t}>
-                {t} ({countOf(t)})
+                {t} ({counts ? countOf(t) : "—"})
               </option>
             ))}
           </select>
         </label>
-        <span className="text-xs font-semibold text-foreground/60">{loading && items.length === 0 ? "Loading…" : `${total} question${total === 1 ? "" : "s"}`}</span>
+        <span className="text-xs font-semibold text-foreground/60">{failed && !items.length ? "Unavailable" : loading && items.length === 0 ? "Loading…" : `${total} question${total === 1 ? "" : "s"}`}</span>
       </div>
 
       {msg && (
@@ -168,18 +175,21 @@ export function NcertQuestionManager({
             <input type="checkbox" checked={allLoadedSelected} onChange={() => setSelected(allLoadedSelected ? new Set() : new Set(items.map((q) => q.id)))} />
             Select all shown ({items.length})
           </label>
-          <button type="button" onClick={deleteSelected} disabled={busy || selected.size === 0} className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-1.5 text-white disabled:opacity-40">
+          <button type="button" onClick={deleteSelected} disabled={busy || loading || selected.size === 0} className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-1.5 text-white disabled:opacity-40">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} Delete selected ({selected.size})
           </button>
           {topic && total > 0 && (
-            <button type="button" onClick={deleteTopic} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 px-4 py-1.5 text-rose-700 disabled:opacity-40">
+            <button type="button" onClick={deleteTopic} disabled={busy || loading} className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 px-4 py-1.5 text-rose-700 disabled:opacity-40">
               <Trash2 className="h-3.5 w-3.5" /> Delete all {total} in this topic
             </button>
           )}
         </div>
       )}
 
-      {items.length === 0 && !loading ? (
+      {failed && <p role="alert" className="mt-3 text-sm text-red-700">
+        Couldn’t load questions. <button type="button" className="font-semibold underline" onClick={() => void load(items.length > 0, items.length)}>Try again</button>
+      </p>}
+      {items.length === 0 && !loading && !failed ? (
         <p className="clay-inset mt-3 rounded-2xl px-4 py-5 text-center text-xs text-foreground/50">No questions uploaded here yet.</p>
       ) : (
         <ul className="mt-3 space-y-2">
@@ -247,7 +257,7 @@ function QuestionEditor({ q, topics, onSave, onCancel }: { q: NcertAdminQuestion
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block text-xs font-semibold text-foreground/60 sm:col-span-1">
           Topic
-          <select value={topic} onChange={(e) => setTopic(e.target.value)} className={cn(field, "mt-1")}>
+          <select disabled={saving} value={topic} onChange={(e) => setTopic(e.target.value)} className={cn(field, "mt-1")}>
             {topicChoices.map((t) => (
               <option key={t}>{t}</option>
             ))}

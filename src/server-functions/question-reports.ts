@@ -81,12 +81,14 @@ export const listQuestionReports = createServerFn({ method: "POST" })
     const db = await getDb();
     const { ObjectId } = await import("mongodb");
 
-    const rows = await db.collection("questionReports").find({}).sort({ createdAt: -1 }).limit(1000).toArray();
-    const openTotal = rows.filter((r) => r.status === "open").length;
+    const reports = db.collection("questionReports");
     const wanted = data.status ?? "open";
-    const shown = wanted === "all" ? rows : rows.filter((r) => r.status === wanted);
+    const [shown, openTotal] = await Promise.all([
+      reports.find(wanted === "all" ? {} : { status: wanted }).sort({ createdAt: -1 }).limit(1000).toArray(),
+      reports.countDocuments({ status: "open" }),
+    ]);
 
-    const byQ = new Map<string, typeof rows>();
+    const byQ = new Map<string, typeof shown>();
     for (const r of shown) (byQ.get(r.questionId as string) ?? byQ.set(r.questionId as string, []).get(r.questionId as string)!).push(r);
 
     const ids = [...byQ.keys()].filter((id) => OID.test(id));

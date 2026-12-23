@@ -1,4 +1,5 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { pickFirstChapter } from "@/lib/practice-stats";
+import { useLocation, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { IconLoader2 as Loader2, IconAlertCircle as AlertCircle } from "@tabler/icons-react";
 import { pageHead } from "@/lib/seo";
@@ -29,7 +30,7 @@ import type { SessionKind } from "@/lib/pyq-types";
 // `weakAttempt` = "Practice my weak topics" for that test attempt (set by the result page).
 // `session` = a ready-made session: today's PYQ, revision due, mistakes, or bookmarks.
 // `first5` = the new-student start from the dashboard: practise just the first 5 questions of this chapter, then go back to the dashboard.
-type PyqSearch = { exam?: string; subject?: string; chapter?: string; topic?: string; practice?: boolean; weakAttempt?: string; session?: SessionKind; first5?: boolean; fresh?: boolean; ncert?: boolean };
+type PyqSearch = { quick?: boolean; resume?: boolean; exam?: string; subject?: string; chapter?: string; topic?: string; practice?: boolean; weakAttempt?: string; session?: SessionKind; first5?: boolean; fresh?: boolean; ncert?: boolean };
 
 const FIRST_N = 5;
 
@@ -39,6 +40,8 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 
 export const Route = createFileRoute("/pyq")({
   validateSearch: (search: Record<string, unknown>): PyqSearch => ({
+    quick: search.quick === true || search.quick === "true" ? true : undefined,
+    resume: search.resume === true || search.resume === "true" ? true : undefined,
     exam: EXAM_KEYS.find((k) => k === search.exam),
     subject: str(search.subject),
     chapter: str(search.chapter),
@@ -53,10 +56,10 @@ export const Route = createFileRoute("/pyq")({
   // Public now: logged-out visitors can browse and try a few questions.
   head: () =>
     pageHead({
-      title: "NEET PYQ Practice 2020-2026, Chapter-wise",
+      title: "NEET & JEE Chapter-wise PYQ Practice",
       path: "/pyq",
       description:
-        "Practise NEET previous year questions chapter-wise and topic-wise with detailed solutions. Try your first 5 questions without logging in. Free.",
+        "Practise NEET and JEE previous year questions chapter-wise and topic-wise with detailed solutions. Try your first 5 questions without logging in. Free.",
     }),
   component: PyqPage,
 });
@@ -65,6 +68,14 @@ function PyqPage() {
   const { user, loading } = useAuth();
   const navigate = useNavigate({ from: Route.fullPath });
   const search = Route.useSearch();
+  const href = useLocation({ select: l => l.href });
+  const [retry, setRetry] = useState(0);
+  const params = new URLSearchParams(href.split("#")[0].split("?")[1]);
+  if (search.practice && search.chapter) {
+    params.set("fresh", "true");
+    params.set("resume", "true");
+  }
+  const authReturn = params.toString() ? "/pyq?" + params.toString() : "/pyq";
 
   const [tree, setTree] = useState<PyqTree | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,8 +122,8 @@ function PyqPage() {
   // Sessions and weak-topic runs belong to an account; send a guest who lands on one of those links to log in.
   const needsAccount = Boolean(search.session || search.weakAttempt);
   useEffect(() => {
-    if (guest && needsAccount) navigate({ to: "/auth", search: { tab: "signin" } });
-  }, [guest, needsAccount, navigate]);
+    if (guest && needsAccount) navigate({ to: "/auth", search: { tab: "signin", redirect: href }, replace: true });
+  }, [guest, needsAccount, navigate, href]);
 
   // Old blog/calendar deep links still work: guests and accounts without access land on
   // the public feature overview instead of silently falling back to unrelated PYQs.
@@ -125,7 +136,7 @@ function PyqPage() {
   // reflect what the student just solved. The old tree stays on screen while
   // it refreshes (no skeleton flash).
   useEffect(() => {
-    if (loading || search.ncert) return;
+    if (loading || search.ncert || (search.practice && (search.chapter && search.subject || needsAccount))) return;
     let cancelled = false;
     (async () => {
       try {
@@ -133,20 +144,23 @@ function PyqPage() {
           ? await getPyqTree({ data: { token: await user.getIdToken(), exam: search.exam } })
           : await getGuestPyqTree({ data: { exam: search.exam } });
         if (!cancelled) {
-          setTree(t);
+          const first = search.quick && !search.subject ? pickFirstChapter(t) : null;
+          if (first) {
+            navigate({ replace: true, search: { ...first, exam: t.exam ?? search.exam, practice: true, first5: true } });
+          } else setTree(t);
           setError(null);
         }
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Could not load PYQs.");
+      } catch {
+        if (!cancelled) setError("Check your connection and try again.");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [user, loading, search.practice, search.exam, search.ncert]);
+  }, [user, loading, search.practice, search.exam, search.ncert, search.quick, search.subject, search.chapter, needsAccount, retry, navigate]);
 
   function go(next: PyqNav) {
-    navigate({ search: { exam: search.exam, subject: next.subject, chapter: next.chapter, topic: next.topic, practice: next.practice, fresh: next.fresh } });
+    navigate({ search: { exam: tree?.exam ?? search.exam, subject: next.subject, chapter: next.chapter, topic: next.topic, practice: next.practice, fresh: next.fresh } });
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -160,8 +174,8 @@ function PyqPage() {
 
   if (search.ncert && ncertEnabled) {
     return (
-      <div className="relative min-h-screen overflow-hidden">
-        <AppHeader user={user} />
+      <div className="relative min-h-screen overflow-x-clip">
+        <AppHeader user={user} authReturn={authReturn} />
         <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
           <NcertLineByLine onExit={() => navigate({ search: { exam: search.exam } })} />
         </main>
@@ -174,46 +188,53 @@ function PyqPage() {
   );
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      <AppHeader user={user} />
+    <div className="relative min-h-screen overflow-x-clip">
+      <AppHeader user={user} authReturn={authReturn} />
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
           {!practising && (
-          <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Exam">
+          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Exam">
             {EXAM_KEYS.map((k) => (
               <button
                 key={k}
-                role="tab"
-                aria-selected={(tree?.exam ?? search.exam) === k}
+                type="button"
+                aria-pressed={(tree?.exam ?? search.exam) === k}
                 // Switching exam resets subject/chapter/topic — they belong to the old exam.
                 onClick={() => {
+                  if ((tree?.exam ?? search.exam) === k && !error) return;
+                  setError(null);
+                  setRetry(n => n + 1);
                   setTree(null);
                   navigate({ search: { exam: k } });
                 }}
-                className={cn("inline-flex min-h-10 items-center rounded-full px-5 text-[13px] font-bold transition-colors motion-reduce:transition-none", (tree?.exam ?? search.exam) === k ? "bg-foreground text-background shadow-sm" : "bg-foreground/[0.07] text-foreground/75 hover:bg-foreground/10")}
+                className={cn("inline-flex min-h-11 items-center rounded-full px-4 text-[13px] font-bold transition-colors motion-reduce:transition-none", (tree?.exam ?? search.exam) === k ? "bg-foreground text-background shadow-sm" : "bg-foreground/[0.07] text-foreground/75 hover:bg-foreground/10")}
               >
                 {EXAM_LABELS[k]}
               </button>
             ))}
           </div>
           )}
-        {error && !tree ? (
+        {error && !tree && !practising ? (
           <div className="clay mx-auto max-w-md p-8 text-center sm:p-10">
             <div className="clay-inset mx-auto grid h-16 w-16 place-items-center rounded-2xl">
               <AlertCircle className="h-7 w-7 text-foreground/40" strokeWidth={1.5} />
             </div>
             <p className="font-display mt-5 text-lg font-bold text-foreground">Can't load PYQs</p>
-            <p className="mt-2 text-sm text-foreground/60">{error}</p>
+            <p role="alert" className="mt-2 text-sm text-foreground/75">{error}</p>
+            <button className="clay-btn mt-5 min-h-11 rounded-full px-6 font-bold text-white" onClick={() => { setError(null); setRetry(n => n + 1); }}>Try again</button>
+            <Link to="/simulator/live" className="mt-2 flex min-h-11 items-center justify-center font-semibold text-primary">Try the free CBT demo</Link>
           </div>
         ) : practising ? (
           <PyqPractice
             // Re-mount (fresh filters/answers) when the student picks a different chapter or topic.
-            key={`${search.session ?? ""}|${search.weakAttempt ?? ""}|${search.subject}|${search.chapter}|${search.topic ?? ""}|${search.first5 ? "f5" : ""}|${search.fresh ? "fr" : ""}`}
+            key={`${user?.uid ?? "guest"}|${search.exam}|${search.resume}|${search.session ?? ""}|${search.weakAttempt ?? ""}|${search.subject}|${search.chapter}|${search.topic ?? ""}|${search.first5 ? "f5" : ""}|${search.fresh ? "fr" : ""}`}
             subject={search.subject}
             chapter={search.chapter}
             topic={search.topic}
             weakAttemptId={search.weakAttempt}
             session={search.session}
-            exam={tree?.exam ?? search.exam}
+            exam={search.exam ?? undefined}
+            authReturn={authReturn}
+            resumePreview={Boolean(search.resume && user)}
             guest={guest}
             limit={search.first5 && !guest ? FIRST_N : undefined}
             startFresh={Boolean(search.fresh || (search.first5 && !guest))}
@@ -233,6 +254,7 @@ function PyqPage() {
           />
         ) : tree === null ? (
           <div className="space-y-4" aria-live="polite" aria-busy="true">
+            <p role="status" className="text-sm font-semibold">{search.quick ? "Preparing your first questions…" : "Loading chapters…"}</p>
             <div className="h-44 animate-pulse rounded-3xl bg-foreground/10" />
             <div className="grid gap-3 sm:grid-cols-2">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -243,26 +265,11 @@ function PyqPage() {
         ) : (
           <>
             {guest && !search.subject && (
-              <div className="clay-inset mb-4 flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm text-foreground/70">
-                  <span className="font-bold text-foreground">Try before you sign up.</span> Pick a chapter and practise your first 5 questions free. A free account unlocks everything and saves your progress.
-                </p>
-                <div className="flex shrink-0 gap-2">
-                  <Link to="/auth" search={{ tab: "signup" }} className="clay-btn inline-flex h-10 items-center rounded-full px-4 text-xs font-bold text-white">
-                    Create free account
-                  </Link>
-                  <Link to="/auth" search={{ tab: "signin" }} className="clay-chip inline-flex h-10 items-center rounded-full px-4 text-xs font-bold text-foreground/80">
-                    Log in
-                  </Link>
-                </div>
+              <div className="mb-4 rounded-2xl border border-border bg-card p-4">
+                <h1 className="font-display text-lg font-bold">Choose a subject to start</h1>
+                <p className="mt-1 text-sm text-foreground/75">Try up to five questions free. Sign in to save future answers.</p>
+                {pickFirstChapter(tree) && <Link to="/pyq" search={{ exam: tree.exam ?? undefined, ...pickFirstChapter(tree), practice: true, first5: true }} className="mt-2 inline-flex min-h-11 items-center font-bold text-primary">Pick a chapter for me →</Link>}
               </div>
-            )}
-            {guest && !search.subject && (
-              <Link to={NCERT_LAUNCH.landingPath} className="clay-inset mb-4 flex items-center gap-3 rounded-2xl px-4 py-3 text-left">
-                <BookOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden />
-                <span className="min-w-0 flex-1"><span className="block text-sm font-bold">NCERT Line by Line</span><span className="block text-xs text-foreground/70">Explore the launch and try a sample question</span></span>
-                <span className="shrink-0 text-xs font-bold text-primary">Explore →</span>
-              </Link>
             )}
             <PyqBrowser
               tree={tree}
@@ -341,6 +348,9 @@ function PyqPage() {
                 ) : undefined
               }
             />
+            {guest && !search.subject && tree.exam === "neet" && (
+              <Link to={NCERT_LAUNCH.landingPath} className="mt-6 flex min-h-12 items-center justify-center font-bold text-primary">Try an NCERT sample question →</Link>
+            )}
           </>
         )}
       </main>

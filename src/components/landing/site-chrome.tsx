@@ -96,7 +96,7 @@ export function SiteHeader({ backLabel = "Back to home" }: { backLabel?: string 
       <div className={`${WRAP} flex h-16 items-center justify-between gap-2`}>
         <Link to="/" className="flex items-center gap-2">
           <img
-            src="https://www.edurack.in/edurack-logo.webp"
+            src="/edurack-logo.webp"
             alt="EDURACK"
             width={160}
             height={160}
@@ -269,7 +269,7 @@ export function SiteFooter() {
           <div>
             <Link to="/" className="flex items-center gap-2">
               <img
-                src="https://www.edurack.in/edurack-logo.webp"
+                src="/edurack-logo.webp"
                 alt="EDURACK"
                 width={160}
                 height={160}

@@ -1,0 +1,2801 @@
+diff --git a/src/components/admin/ncert-line-by-line-module.tsx b/src/components/admin/ncert-line-by-line-module.tsx
+index e3b55b8de7d4cc75c66ecb8133ebc738cda200c7..2519f848bd59dafa877f617e458c210350157754 100644
+--- a/src/components/admin/ncert-line-by-line-module.tsx
++++ b/src/components/admin/ncert-line-by-line-module.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useMemo, useState } from "react";
+-import { AlertCircle, BookOpen, CheckCircle2, Eye, EyeOff, Loader2, Users } from "lucide-react";
++import { useBlocker } from "@tanstack/react-router";
++import { AlertCircle, BookOpen, CheckCircle2, Eye, Loader2, Users } from "lucide-react";
+ import { chaptersFor, toSyllabusSubject, type Syllabus } from "@/lib/ncert-syllabus";
+ import { getNcertSyllabus, getNcertTopicCounts, getNcertVisibilityAdmin, setNcertVisibility } from "@/server-functions/ncert-line-admin";
+ import { NCERT_SUBJECTS, type NcertClassLevel, type NcertSubject, type NcertVisibility } from "@/lib/ncert-line-types";
+@@ -29,18 +30,28 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+   const [listVersion, setListVersion] = useState(0);
+   const [subjectBusy, setSubjectBusy] = useState(false);
+ 
+-  // Syllabus loads once.
++  const [attempt, setAttempt] = useState(0);
++  const [countsError, setCountsError] = useState(false);
++  const [countVersion, setCountVersion] = useState(0);
++  useBlocker({
++    disabled: !subjectBusy,
++    enableBeforeUnload: false, // Subject upload handles browser unload.
++    shouldBlockFn: () => !window.confirm("A subject import is running. Leaving may stop it partway through. Leave this page?"),
++  });
+   useEffect(() => {
++    let cancelled = false;
++    setLoadError("");
+     (async () => {
+       try {
+         const token = await adminUser.getIdToken();
+         const res = await getNcertSyllabus({ data: { token } });
+-        setSyllabus(res.syllabus as Syllabus);
+-      } catch (err) {
+-        setLoadError(err instanceof Error ? err.message : "Could not load the NEET syllabus.");
++        if (!cancelled) setSyllabus(res.syllabus as Syllabus);
++      } catch {
++        if (!cancelled) setLoadError("Couldn’t load the NEET syllabus.");
+       }
+     })();
+-  }, [adminUser]);
++    return () => { cancelled = true; };
++  }, [adminUser, attempt]);
+ 
+   const chapters = useMemo(() => chaptersFor(syllabus, toSyllabusSubject(subject), classLevel), [syllabus, subject, classLevel]);
+   const chapterHit = useMemo(() => chapters.find((c) => c.chapter === chapter) ?? null, [chapters, chapter]);
+@@ -53,20 +64,21 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+     setSelectedTopics(chapterHit?.topics ?? []);
+   }, [chapterHit]);
+ 
+-  const loadCounts = async () => {
+-    if (!chapter) return;
++  useEffect(() => {
++    if (!chapter || !chapterHit) return;
++    let cancelled = false;
+     setCountsLoading(true);
+-    try {
+-      const token = await adminUser.getIdToken();
+-      const res = await getNcertTopicCounts({ data: { token, subject, chapter } });
+-      setCounts(res.counts.map((c) => ({ topic: c.topic, count: c.count })));
+-    } catch {
+-      setCounts([]);
+-    } finally {
+-      setCountsLoading(false);
+-    }
+-  };
+-  useEffect(() => { void loadCounts(); }, [subject, chapter, listVersion]); // eslint-disable-line react-hooks/exhaustive-deps
++    setCountsError(false);
++    setCounts([]);
++    adminUser.getIdToken()
++      .then(token => getNcertTopicCounts({ data: { token, subject, chapter } }))
++      .then(res => {
++        if (!cancelled) setCounts(res.counts.map(c => ({ topic: c.topic, count: c.count })));
++      })
++      .catch(() => { if (!cancelled) setCountsError(true); })
++      .finally(() => { if (!cancelled) setCountsLoading(false); });
++    return () => { cancelled = true; };
++  }, [adminUser, subject, chapter, chapterHit, listVersion, countVersion]);
+ 
+   const countByTopic = useMemo(() => new Map(counts.map((c) => [c.topic.toLowerCase(), c.count])), [counts]);
+   const chapterTotal = counts.reduce((n, c) => n + c.count, 0);
+@@ -101,12 +113,13 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+       {loadError && (
+         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+-          {loadError}
++          <span role="alert">{loadError}</span>
++          <button type="button" onClick={() => setAttempt(n => n + 1)} className="ml-auto font-bold underline">Try again</button>
+         </div>
+       )}
+ 
+       {!syllabus ? (
+-        <div className="py-16 text-center text-sm text-foreground/50">Loading the NEET syllabus…</div>
++        !loadError && <div role="status" className="py-16 text-center text-sm text-foreground/50">Loading the NEET syllabus…</div>
+       ) : (
+         <div inert={subjectBusy} className="clay-sm rounded-2xl p-4 sm:p-5 inert:opacity-50">
+           <h2 className="text-sm font-bold">1. Pick a chapter</h2>
+@@ -142,7 +155,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+               </div>
+               <p className="mt-1 text-xs text-foreground/50">
+                 All topics are selected by default — deselect any you aren't uploading questions for right now.
+-                {countsLoading ? " Loading counts…" : chapterTotal > 0 ? ` ${number(chapterTotal)} question${chapterTotal === 1 ? "" : "s"} already uploaded for this chapter.` : " No questions uploaded for this chapter yet."}
++                {countsError ? <> Counts unavailable. <button className="font-bold text-primary underline" onClick={() => setCountVersion(v => v + 1)}>Retry counts</button></> : countsLoading ? " Loading counts…" : chapterTotal > 0 ? ` ${number(chapterTotal)} question${chapterTotal === 1 ? "" : "s"} already uploaded for this chapter.` : " No questions uploaded for this chapter yet."}
+               </p>
+               <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                 {chapterHit.topics.map((topic) => {
+@@ -161,7 +174,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+                         <span className="truncate font-semibold text-foreground">{topic}</span>
+                       </span>
+                       <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums", count > 0 ? "bg-[var(--mint-soft)]/70 text-emerald-800" : "bg-foreground/5 text-foreground/40")}>
+-                        {number(count)}
++                        {countsLoading || countsError ? "—" : number(count)}
+                       </span>
+                     </label>
+                   );
+@@ -182,7 +195,7 @@ export function NcertLineByLineModule({ adminUser }: Props) {
+ 
+               <div className="mt-5">
+                 <h2 className="mb-3 text-sm font-bold">4. Manage uploaded questions</h2>
+-                <NcertQuestionManager adminUser={adminUser} subject={subject} chapter={chapterHit.chapter} topics={chapterHit.topics} counts={counts} reloadSignal={listVersion} onChanged={loadCounts} />
++                <NcertQuestionManager key={JSON.stringify([subject, classLevel, chapterHit.chapter])} adminUser={adminUser} subject={subject} chapter={chapterHit.chapter} topics={chapterHit.topics} counts={countsLoading || countsError ? null : counts} reloadSignal={listVersion} onChanged={() => setCountVersion(v => v + 1)} />
+               </div>
+             </>
+           )}
+@@ -210,14 +223,15 @@ function NcertVisibilityCard({ adminUser }: { adminUser: AdminUser }) {
+   const [error, setError] = useState("");
+ 
+   const load = async () => {
++    setError("");
+     try {
+       const token = await adminUser.getIdToken();
+       const v = await getNcertVisibilityAdmin({ data: { token } });
+       setVisibilityState(v);
+       setMode(v.mode);
+       setEmailsText(v.betaEmails.join("\n"));
+-    } catch (err) {
+-      setError(err instanceof Error ? err.message : "Could not load visibility settings.");
++    } catch {
++      setError("Couldn’t load visibility settings.");
+     }
+   };
+   useEffect(() => { void load(); }, [adminUser]);
+@@ -240,17 +254,21 @@ function NcertVisibilityCard({ adminUser }: { adminUser: AdminUser }) {
+     }
+   }
+ 
++  if (!visibility) return (
++    <div className="clay-sm flex flex-wrap items-center justify-between gap-2 p-4 text-sm" role="status">
++      {error || "Loading visibility settings…"}
++      {error && <button type="button" className="admin-control" onClick={load}>Try again</button>}
++    </div>
++  );
+   return (
+-    <div className="clay-sm rounded-2xl p-4 sm:p-5">
+-      <div className="flex items-center gap-2">
+-        {mode === "live" ? <Eye className="h-4 w-4 text-emerald-600" /> : <EyeOff className="h-4 w-4 text-foreground/50" />}
+-        <h2 className="text-sm font-bold">Where students see this</h2>
+-      </div>
+-      <p className="mt-1 text-xs text-foreground/50">
+-        In the PYQ Practice section, students always see an "NCERT Line by Line" card. Keep it <strong>Coming soon</strong>{" "}
+-        while you're still uploading, open it to a short list of test emails, or make it <strong>Live</strong> for everyone.
+-      </p>
+-
++    <details className="clay-sm rounded-2xl p-4 sm:p-5">
++      <summary className="cursor-pointer text-sm font-semibold">
++        Student access
++        <span className="ml-2 text-primary">{visibility.mode === "live" ? "Live" : "Beta testers only"}</span>
++        <span className="float-right text-xs font-medium text-primary">Settings</span>
++      </summary>
++      <p className="mt-3 text-sm text-slate-600">Choose who can open NCERT Line by Line. Save to apply changes.</p>
++      <fieldset disabled={saving}>
+       <div className="mt-3 flex flex-wrap gap-2">
+         <ModeChip active={mode === "beta"} onClick={() => setMode("beta")} icon={<Users className="h-3.5 w-3.5" />}>
+           Coming soon · beta testers only
+@@ -276,7 +294,7 @@ function NcertVisibilityCard({ adminUser }: { adminUser: AdminUser }) {
+         </div>
+       )}
+ 
+-      <div className="mt-4 flex items-center gap-3">
++      <div className="mt-4 flex flex-wrap items-center gap-3">
+         <button
+           type="button"
+           onClick={save}
+@@ -292,7 +310,8 @@ function NcertVisibilityCard({ adminUser }: { adminUser: AdminUser }) {
+           <span className="text-xs text-foreground/40">Last changed {new Date(visibility.updatedAt).toLocaleString("en-IN")}</span>
+         )}
+       </div>
+-    </div>
++      </fieldset>
++    </details>
+   );
+ }
+ 
+@@ -301,6 +320,7 @@ function ModeChip({ active, onClick, icon, children }: { active: boolean; onClic
+     <button
+       type="button"
+       onClick={onClick}
++      aria-pressed={active}
+       className={cn("inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold", active ? "clay-btn text-white" : "clay-chip text-foreground/70")}
+     >
+       {icon}
+diff --git a/src/components/admin/ncert-question-manager.tsx b/src/components/admin/ncert-question-manager.tsx
+index 415a31113648fd206fbbf70b6202b9c14f6a9659..2f9c82ec0d5f2bafd4b191776e705eaa0083792a 100644
+--- a/src/components/admin/ncert-question-manager.tsx
++++ b/src/components/admin/ncert-question-manager.tsx
+@@ -1,6 +1,6 @@
+ // Step 4 of the NCERT Line by Line admin screen: look through what has been uploaded for the open chapter, fix a
+ // question in place, and delete questions: ticked one by one, or every question of a topic at once.
+-import { useCallback, useEffect, useState } from "react";
++import { useCallback, useEffect, useRef, useState } from "react";
+ import { AlertCircle, CheckCircle2, Loader2, Pencil, Trash2 } from "lucide-react";
+ import { deleteNcertQuestions, listNcertQuestions, updateNcertQuestion, type NcertAdminQuestion } from "@/server-functions/ncert-line-admin";
+ import { cn } from "@/lib/utils";
+@@ -26,7 +26,7 @@ export function NcertQuestionManager({
+   chapter: string;
+   /** Every topic of this chapter (canonical spelling), for the filter and the editor's topic list. */
+   topics: string[];
+-  counts: { topic: string; count: number }[];
++  counts: { topic: string; count: number }[] | null;
+   /** Changes when something was uploaded elsewhere on the screen, so this list reloads. */
+   reloadSignal: number;
+   /** Called after an edit or delete so the topic counts above refresh. */
+@@ -35,7 +35,9 @@ export function NcertQuestionManager({
+   const [topic, setTopic] = useState("");
+   const [items, setItems] = useState<NcertAdminQuestion[]>([]);
+   const [total, setTotal] = useState(0);
+-  const [loading, setLoading] = useState(false);
++  const [loading, setLoading] = useState(true);
++  const [failed, setFailed] = useState(false);
++  const requestId = useRef(0);
+   const [selected, setSelected] = useState<Set<string>>(new Set());
+   const [editing, setEditing] = useState<string | null>(null);
+   const [busy, setBusy] = useState(false);
+@@ -46,16 +48,20 @@ export function NcertQuestionManager({
+   // Loads the first page (or the next one) for the current chapter and topic filter.
+   const load = useCallback(
+     async (more: boolean, skip: number) => {
++      const id = ++requestId.current;
+       setLoading(true);
++      setFailed(false);
++      if (!more) { setItems([]); setTotal(0); }
+       try {
+         const token = await adminUser.getIdToken();
+         const res = await listNcertQuestions({ data: { token, subject, chapter, topic: topic || undefined, skip } });
++        if (requestId.current !== id) return;
+         setItems((cur) => (more ? [...cur, ...res.questions.filter((q) => !cur.some((c) => c.id === q.id))] : res.questions));
+         setTotal(res.total);
+-      } catch (err) {
+-        fail(err, "Could not load the questions.");
++      } catch {
++        if (requestId.current === id) setFailed(true);
+       } finally {
+-        setLoading(false);
++        if (requestId.current === id) setLoading(false);
+       }
+     },
+     [adminUser, subject, chapter, topic],
+@@ -66,13 +72,14 @@ export function NcertQuestionManager({
+     setSelected(new Set());
+     setEditing(null);
+     void load(false, 0);
++    return () => { requestId.current++; };
+   }, [load, reloadSignal]);
+   useEffect(() => {
+     setTopic("");
+     setMsg(null);
+   }, [subject, chapter]);
+ 
+-  const countOf = (t: string) => counts.find((c) => c.topic.toLowerCase() === t.toLowerCase())?.count ?? 0;
++  const countOf = (t: string) => counts?.find((c) => c.topic.toLowerCase() === t.toLowerCase())?.count ?? 0;
+   const allLoadedSelected = items.length > 0 && items.every((q) => selected.has(q.id));
+   const toggle = (id: string) =>
+     setSelected((cur) => {
+@@ -144,16 +151,16 @@ export function NcertQuestionManager({
+       <div className="mt-3 flex flex-wrap items-center gap-2">
+         <label className="min-w-0 flex-1 sm:max-w-xs">
+           <span className="sr-only">Show questions from</span>
+-          <select value={topic} onChange={(e) => setTopic(e.target.value)} className={field}>
++          <select disabled={busy} value={topic} onChange={(e) => { setMsg(null); setTopic(e.target.value); }} className={field}>
+             <option value="">All topics in this chapter</option>
+             {topics.map((t) => (
+               <option key={t} value={t}>
+-                {t} ({countOf(t)})
++                {t} ({counts ? countOf(t) : "—"})
+               </option>
+             ))}
+           </select>
+         </label>
+-        <span className="text-xs font-semibold text-foreground/60">{loading && items.length === 0 ? "Loading…" : `${total} question${total === 1 ? "" : "s"}`}</span>
++        <span className="text-xs font-semibold text-foreground/60">{failed && !items.length ? "Unavailable" : loading && items.length === 0 ? "Loading…" : `${total} question${total === 1 ? "" : "s"}`}</span>
+       </div>
+ 
+       {msg && (
+@@ -168,18 +175,21 @@ export function NcertQuestionManager({
+             <input type="checkbox" checked={allLoadedSelected} onChange={() => setSelected(allLoadedSelected ? new Set() : new Set(items.map((q) => q.id)))} />
+             Select all shown ({items.length})
+           </label>
+-          <button type="button" onClick={deleteSelected} disabled={busy || selected.size === 0} className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-1.5 text-white disabled:opacity-40">
++          <button type="button" onClick={deleteSelected} disabled={busy || loading || selected.size === 0} className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-1.5 text-white disabled:opacity-40">
+             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} Delete selected ({selected.size})
+           </button>
+           {topic && total > 0 && (
+-            <button type="button" onClick={deleteTopic} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 px-4 py-1.5 text-rose-700 disabled:opacity-40">
++            <button type="button" onClick={deleteTopic} disabled={busy || loading} className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 px-4 py-1.5 text-rose-700 disabled:opacity-40">
+               <Trash2 className="h-3.5 w-3.5" /> Delete all {total} in this topic
+             </button>
+           )}
+         </div>
+       )}
+ 
+-      {items.length === 0 && !loading ? (
++      {failed && <p role="alert" className="mt-3 text-sm text-red-700">
++        Couldn’t load questions. <button type="button" className="font-semibold underline" onClick={() => void load(items.length > 0, items.length)}>Try again</button>
++      </p>}
++      {items.length === 0 && !loading && !failed ? (
+         <p className="clay-inset mt-3 rounded-2xl px-4 py-5 text-center text-xs text-foreground/50">No questions uploaded here yet.</p>
+       ) : (
+         <ul className="mt-3 space-y-2">
+@@ -247,7 +257,7 @@ function QuestionEditor({ q, topics, onSave, onCancel }: { q: NcertAdminQuestion
+       <div className="grid gap-3 sm:grid-cols-3">
+         <label className="block text-xs font-semibold text-foreground/60 sm:col-span-1">
+           Topic
+-          <select value={topic} onChange={(e) => setTopic(e.target.value)} className={cn(field, "mt-1")}>
++          <select disabled={saving} value={topic} onChange={(e) => setTopic(e.target.value)} className={cn(field, "mt-1")}>
+             {topicChoices.map((t) => (
+               <option key={t}>{t}</option>
+             ))}
+diff --git a/src/components/admin/neet-analytics-module.tsx b/src/components/admin/neet-analytics-module.tsx
+index 85bda32cc3838e0ce5a69a0be2912ca1cf6989b1..fc58f84d9d1730213b18bc8148715008f770e737 100644
+--- a/src/components/admin/neet-analytics-module.tsx
++++ b/src/components/admin/neet-analytics-module.tsx
+@@ -1,8 +1,6 @@
+ import { useEffect, useMemo, useState } from "react";
+-import { AlertCircle, BarChart3, BookOpen, Download, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
++import { AlertCircle, BarChart3, Download, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+ import { getAdminNeetQuestionAnalytics } from "@/server-functions/neet-analytics-admin";
+-import { NcertLineByLineModule } from "@/components/admin/ncert-line-by-line-module";
+-import { cn } from "@/lib/utils";
+ 
+ type AnalyticsRow = {
+   subject: string;
+@@ -51,7 +49,6 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
+ const fileDate = () => new Date().toISOString().slice(0, 10);
+ 
+ export function NeetAnalyticsModule({ adminUser }: Props) {
+-  const [branch, setBranch] = useState<"analytics" | "ncertLineByLine">("analytics");
+   const [result, setResult] = useState<AnalyticsResult | null>(null);
+   const [loading, setLoading] = useState(true);
+   const [error, setError] = useState("");
+@@ -113,38 +110,13 @@ export function NeetAnalyticsModule({ adminUser }: Props) {
+ 
+   return (
+     <div className="space-y-6">
+-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="NEET Question Analytics section">
+-        <button
+-          type="button"
+-          role="tab"
+-          aria-selected={branch === "analytics"}
+-          onClick={() => setBranch("analytics")}
+-          className={cn("inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold", branch === "analytics" ? "clay-btn text-white" : "clay-chip text-foreground/70")}
+-        >
+-          <BarChart3 className="h-3.5 w-3.5" /> PYQ Analytics
+-        </button>
+-        <button
+-          type="button"
+-          role="tab"
+-          aria-selected={branch === "ncertLineByLine"}
+-          onClick={() => setBranch("ncertLineByLine")}
+-          className={cn("inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold", branch === "ncertLineByLine" ? "clay-btn text-white" : "clay-chip text-foreground/70")}
+-        >
+-          <BookOpen className="h-3.5 w-3.5" /> NCERT Line by Line
+-        </button>
+-      </div>
+-
+-      {branch === "ncertLineByLine" ? (
+-        <NcertLineByLineModule adminUser={adminUser} />
+-      ) : (
+-      <>
+       <div className="flex flex-wrap items-start justify-between gap-3">
+         <div>
+           <div className="flex items-center gap-2">
+             <BarChart3 className="h-5 w-5 text-primary" />
+             <h1 className="font-display text-2xl font-bold tracking-tight">NEET Question Analytics</h1>
+           </div>
+-          <p className="mt-1 text-sm text-foreground/60">Live, read-only breakdown of NEET PYQs already stored in MongoDB.</p>
++          <p className="mt-1 text-sm text-foreground/60">Explore past questions by subject, chapter and difficulty.</p>
+         </div>
+         <div className="flex flex-wrap items-center gap-2">
+           <button
+@@ -252,8 +224,6 @@ export function NeetAnalyticsModule({ adminUser }: Props) {
+           <p className="text-xs text-foreground/45">Unclassified includes questions whose difficulty is missing or does not match Easy, Medium or Hard. Counts reflect saved database tags; this module does not infer or change difficulty.</p>
+         </>
+       )}
+-      </>
+-      )}
+     </div>
+   );
+ }
+diff --git a/src/components/admin/overview.tsx b/src/components/admin/overview.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..47a5e091ff47f431d551c1d1268b082ed0089aa3
+--- /dev/null
++++ b/src/components/admin/overview.tsx
+@@ -0,0 +1,443 @@
++import { useEffect, useState, type ReactNode } from "react";
++import { Link } from "@tanstack/react-router";
++import {
++  ArrowRight,
++  BookOpen,
++  ChevronRight,
++  ClipboardList,
++  FilePlus2,
++  Flag,
++  GraduationCap,
++  IndianRupee,
++  LifeBuoy,
++  ListPlus,
++  Mail,
++  PhoneCall,
++  RefreshCw,
++  ShoppingBag,
++  Users,
++  UsersRound,
++  type LucideIcon,
++} from "lucide-react";
++import { getAdminAnalytics, getAdminWorkload } from "@/server-functions/admin";
++import type { SalesDay } from "@/lib/admin-period";
++import type { ModuleKey } from "@/lib/admin-sections";
++
++type Metrics = Awaited<ReturnType<typeof getAdminAnalytics>>;
++type Workload = Awaited<ReturnType<typeof getAdminWorkload>>;
++type User = { getIdToken: () => Promise<string> };
++const count = (n: number) => n.toLocaleString("en-IN");
++const money = (n: number) => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
++const timestamp = (iso: string) =>
++  new Date(iso).toLocaleString("en-IN", {
++    timeZone: "Asia/Kolkata",
++    day: "numeric",
++    month: "short",
++    hour: "numeric",
++    minute: "2-digit",
++  });
++const shortDate = (date: string) =>
++  new Date(date + "T12:00:00Z").toLocaleDateString("en-IN", {
++    timeZone: "Asia/Kolkata",
++    day: "numeric",
++    month: "short",
++  });
++
++const queues: { key: keyof Workload & ModuleKey; label: string; icon: LucideIcon }[] = [
++  { key: "tickets", label: "Student tickets", icon: LifeBuoy },
++  { key: "reports", label: "Question reports", icon: Flag },
++  { key: "applications", label: "Mentor applications", icon: GraduationCap },
++  { key: "callbacks", label: "Callback requests", icon: PhoneCall },
++  { key: "mentorTickets", label: "Mentor tickets", icon: UsersRound },
++  { key: "promoterTickets", label: "Promoter tickets", icon: Mail },
++];
++const actions: { key: ModuleKey; label: string; icon: LucideIcon }[] = [
++  { key: "ncert", label: "Upload NCERT questions", icon: BookOpen },
++  { key: "questions", label: "Add test questions", icon: ListPlus },
++  { key: "bundles", label: "Create a bundle", icon: FilePlus2 },
++  { key: "students", label: "Find a student", icon: Users },
++];
++
++function Metric({
++  label,
++  value,
++  note,
++  icon: Icon,
++  tint,
++  to,
++}: {
++  label: string;
++  value: string;
++  note: string;
++  icon: LucideIcon;
++  tint: string;
++  to: ModuleKey;
++}) {
++  return (
++    <Link
++      to="/admin/dashboard"
++      search={{ tab: to }}
++      className="admin-panel group block p-3.5 transition hover:shadow-sm sm:p-5"
++    >
++      <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-600">
++        <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tint}`}>
++          <Icon size={17} />
++        </span>
++        {label}
++      </div>
++      <p className="mt-4 text-[clamp(1.2rem,2.1vw,1.7rem)] font-bold leading-tight tracking-tight text-slate-950 group-hover:text-blue-800 [overflow-wrap:anywhere]">
++        {value}
++      </p>
++      <p className="mt-1.5 text-xs leading-5 text-slate-500">{note}</p>
++    </Link>
++  );
++}
++
++function Trend({ series }: { series: SalesDay[] }) {
++  const [range, setRange] = useState(7);
++  const [kind, setKind] = useState<"gross" | "purchases">("gross");
++  const [selected, setSelected] = useState<string | null>(null);
++  const rows = series.slice(-range);
++  const current = rows.find((r) => r.date === selected) ?? rows[rows.length - 1];
++  const format = kind === "gross" ? money : count;
++  const max = Math.max(1, ...rows.map((row) => row[kind]));
++  const total = rows.reduce((sum, row) => sum + row[kind], 0);
++  return (
++    <section className="admin-panel flex flex-col p-4 sm:p-5" aria-label="Sales trend">
++      <div className="flex flex-wrap items-center justify-between gap-2">
++        <select
++          aria-label="Chart metric"
++          value={kind}
++          onChange={(e) => setKind(e.target.value === "gross" ? "gross" : "purchases")}
++          className="admin-heading min-h-10 cursor-pointer bg-transparent pr-1"
++        >
++          <option value="gross">Gross revenue</option>
++          <option value="purchases">Purchases</option>
++        </select>
++        <div
++          role="group"
++          aria-label="Chart period"
++          className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold"
++        >
++          {[7, 30].map((n) => (
++            <button
++              key={n}
++              aria-pressed={n === range}
++              onClick={() => {
++                setRange(n);
++                setSelected(null);
++              }}
++              className={`min-h-9 rounded-md px-2.5 ${n === range ? "bg-white text-blue-800 shadow-sm" : "text-slate-600"}`}
++            >
++              {n} days
++            </button>
++          ))}
++        </div>
++      </div>
++      <div className="mt-3 flex flex-wrap items-baseline gap-x-2">
++        <strong className="text-[26px] tracking-tight text-slate-950">{format(total)}</strong>
++        <span className="text-xs text-slate-500">Last {range} days, including today</span>
++      </div>
++      {total === 0 && (
++        <p className="mt-2 text-sm text-slate-600">
++          No {kind === "gross" ? "revenue" : "purchases"} recorded for this period.
++        </p>
++      )}
++      <div className="mt-5 flex flex-1 items-stretch gap-2">
++        <div className="flex flex-col justify-between pb-1 text-right text-[11px] text-slate-500" aria-hidden>
++          <span>{total ? format(max) : ""}</span>
++          <span>0</span>
++        </div>
++        <div
++          className="relative flex min-h-36 min-w-0 flex-1 border-b border-slate-200"
++          role="group"
++          aria-label="Daily values"
++        >
++          {[0, 25, 50, 75].map((y) => (
++            <div
++              key={y}
++              style={{ top: y + "%" }}
++              className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-200"
++            />
++          ))}
++          {rows.map((r) => {
++            const label = shortDate(r.date) + " · " + format(r[kind]);
++            return (
++              <button
++                key={r.date}
++                aria-label={label}
++                title={label}
++                aria-pressed={current.date === r.date}
++                onClick={() => setSelected(r.date)}
++                onMouseEnter={() => setSelected(r.date)}
++                onFocus={() => setSelected(r.date)}
++                className={`relative flex min-w-0 flex-1 items-end justify-center rounded-t-md hover:bg-blue-50/60 ${range === 7 ? "px-[2%]" : "px-px"}`}
++              >
++                <span
++                  className={`w-full max-w-12 rounded-t-md motion-safe:transition-colors ${current.date === r.date ? "bg-blue-700" : "bg-blue-300"}`}
++                  style={{ height: (r[kind] / max) * 100 + "%", minHeight: r[kind] ? 3 : 0 }}
++                />
++              </button>
++            );
++          })}
++        </div>
++      </div>
++      <div className="mt-2 flex justify-between pl-6 text-[11px] text-slate-500">
++        {[0, Math.floor(rows.length / 2), rows.length - 1].map((i) => (
++          <span key={i}>{shortDate(rows[i].date)}</span>
++        ))}
++      </div>
++      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
++        <span className="flex items-center gap-2">
++          <span className="size-2 rounded-full bg-blue-700" />
++          {shortDate(current.date)} · <b className="text-slate-900">{format(current[kind])}</b>
++        </span>
++        <Link
++          to="/admin/dashboard"
++          search={{ tab: "revenue" }}
++          className="inline-flex min-h-9 items-center gap-1 font-semibold text-blue-700"
++        >
++          View ledger <ArrowRight size={14} />
++        </Link>
++      </div>
++    </section>
++  );
++}
++
++function Notice({ children, retry }: { children: ReactNode; retry: () => void }) {
++  return (
++    <div
++      role="alert"
++      className="admin-panel flex flex-wrap items-center justify-between gap-4 p-5 text-sm text-slate-700"
++    >
++      {children}
++      <button className="admin-control" onClick={retry}>
++        Try again
++      </button>
++    </div>
++  );
++}
++
++export function OverviewModule({ adminUser }: { adminUser: User }) {
++  const [metrics, setMetrics] = useState<Metrics | null>(null);
++  const [work, setWork] = useState<Workload | null>(null);
++  const [metricsFailed, setMetricsFailed] = useState(false);
++  const [workFailed, setWorkFailed] = useState(false);
++  const [revision, setRevision] = useState(0);
++  const [loading, setLoading] = useState(true);
++  const refresh = () => setRevision((n) => n + 1);
++  useEffect(() => {
++    let stale = false;
++    setLoading(true);
++    setMetricsFailed(false);
++    setWorkFailed(false);
++    const token = adminUser.getIdToken();
++    const summary = token
++      .then((token) => getAdminAnalytics({ data: { token } }))
++      .then((data) => {
++        if (!stale) setMetrics(data);
++      })
++      .catch(() => {
++        if (!stale) {
++          setMetrics(null);
++          setMetricsFailed(true);
++        }
++      });
++    const inbox = token
++      .then((token) => getAdminWorkload({ data: { token } }))
++      .then((data) => {
++        if (!stale) setWork(data);
++      })
++      .catch(() => {
++        if (!stale) {
++          setWork(null);
++          setWorkFailed(true);
++        }
++      });
++    Promise.all([summary, inbox]).then(() => {
++      if (!stale) setLoading(false);
++    });
++    return () => {
++      stale = true;
++    };
++  }, [adminUser, revision]);
++  const pending =
++    work && Object.values(work).every((n) => n !== null)
++      ? Object.values(work).reduce<number>((sum, n) => sum + (n ?? 0), 0)
++      : null;
++  return (
++    <div className="space-y-5" aria-busy={loading}>
++      <div className="flex flex-wrap items-center justify-between gap-3">
++        <div>
++          <h1 className="font-bold text-slate-950">Overview</h1>
++          <p className="mt-1 text-[13px] text-slate-500" role="status">
++            {loading
++              ? "Updating dashboard…"
++              : metrics
++                ? "Updated " + timestamp(metrics.asOf) + " IST"
++                : "Some figures are unavailable"}
++          </p>
++        </div>
++        <button className="admin-control" onClick={refresh} disabled={loading}>
++          <RefreshCw size={15} className={loading ? "motion-safe:animate-spin" : ""} />
++          Refresh
++        </button>
++      </div>
++      {metrics ? (
++        <div className="grid grid-cols-2 gap-3 min-[1180px]:grid-cols-4">
++          <Metric
++            label="Students"
++            value={count(metrics.totalStudents)}
++            note="Registered profiles"
++            to="students"
++            icon={Users}
++            tint="bg-blue-50 text-blue-700"
++          />
++          <Metric
++            label="Revenue"
++            value={money(metrics.totalRevenue)}
++            note={money(metrics.monthlyRevenue) + " this month"}
++            to="revenue"
++            icon={IndianRupee}
++            tint="bg-teal-50 text-teal-700"
++          />
++          <Metric
++            label="Purchases"
++            value={count(metrics.totalPurchases)}
++            note="Includes free claims"
++            to="revenue"
++            icon={ShoppingBag}
++            tint="bg-violet-50 text-violet-700"
++          />
++          <Metric
++            label="Mock attempts"
++            value={count(metrics.mockTestsTaken)}
++            note={count(metrics.demoTestsTaken) + " separate demo attempts"}
++            to="analytics"
++            icon={ClipboardList}
++            tint="bg-orange-50 text-orange-700"
++          />
++        </div>
++      ) : metricsFailed ? (
++        <Notice retry={refresh}>Couldn’t load platform figures.</Notice>
++      ) : (
++        <div className="grid grid-cols-2 gap-3 min-[1180px]:grid-cols-4">
++          {[1, 2, 3, 4].map((n) => (
++            <div key={n} className="h-32 rounded-2xl bg-slate-200 motion-safe:animate-pulse" />
++          ))}
++        </div>
++      )}
++      {pending !== null && pending > 0 && (
++        <a
++          href="#admin-work"
++          className="admin-panel flex min-h-12 items-center gap-2 px-4 text-sm font-semibold text-blue-800 min-[1180px]:hidden"
++        >
++          <LifeBuoy size={16} />
++          {count(pending)} open {pending === 1 ? "item" : "items"} to review
++          <ArrowRight size={16} className="ml-auto" />
++        </a>
++      )}
++      <div className="grid gap-5 min-[1180px]:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
++        {metrics ? (
++          <Trend series={metrics.series} />
++        ) : metricsFailed ? (
++          <Link
++            to="/admin/dashboard"
++            search={{ tab: "revenue" }}
++            className="admin-panel flex items-center justify-center gap-2 p-5 font-semibold text-blue-700"
++          >
++            Open purchase ledger <ArrowRight size={16} />
++          </Link>
++        ) : (
++          <div className="min-h-64 rounded-2xl bg-slate-200 motion-safe:animate-pulse" />
++        )}
++        <section id="admin-work" className="admin-panel scroll-mt-4 p-4 sm:p-5">
++          <div className="mb-3 flex items-center justify-between gap-2">
++            <h2 className="admin-heading">Needs attention</h2>
++            {pending !== null && (
++              <span
++                className={`rounded-full px-2.5 py-1 text-xs font-semibold ${pending > 0 ? "bg-amber-50 text-amber-800" : "bg-teal-50 text-teal-800"}`}
++              >
++                {pending ? count(pending) + " open" : "All clear"}
++              </span>
++            )}
++          </div>
++          {(workFailed || (work && pending === null)) && (
++            <p role="alert" className="mb-2 text-sm text-amber-800">
++              Some counts are unavailable. You can still open each queue.
++            </p>
++          )}
++          <ul className="divide-y divide-slate-100">
++            {queues.map(({ key, label, icon: Icon }) => (
++              <li key={key}>
++                <Link
++                  to="/admin/dashboard"
++                  search={{ tab: key }}
++                  className="group flex min-h-[49px] items-center gap-3 text-sm font-medium text-slate-700 hover:text-blue-700"
++                >
++                  <Icon size={17} className="text-slate-500" />
++                  {label}
++                  <span className="ml-auto text-sm font-bold">
++                    {work?.[key] == null ? <span aria-label="Count unavailable">—</span> : count(work[key])}
++                  </span>
++                  <ChevronRight size={14} className="text-slate-400 group-hover:text-blue-700" />
++                </Link>
++              </li>
++            ))}
++          </ul>
++        </section>
++        <section className="admin-panel p-4 sm:p-5">
++          <div className="mb-2 flex items-center justify-between gap-2">
++            <h2 className="admin-heading">Latest purchases</h2>
++            <Link
++              to="/admin/dashboard"
++              search={{ tab: "revenue" }}
++              className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-blue-700"
++            >
++              View all <ArrowRight size={14} />
++            </Link>
++          </div>
++          {!metrics ? (
++            <p className="py-4 text-sm text-slate-500">
++              {metricsFailed ? "Purchases unavailable." : "Loading purchases…"}
++            </p>
++          ) : !metrics.recentPurchases.length ? (
++            <p className="py-6 text-sm text-slate-500">No purchases yet.</p>
++          ) : (
++            <ul className="divide-y divide-slate-100">
++              {metrics.recentPurchases.map((row) => (
++                <li key={row.id} className="flex items-center gap-3 py-3 text-sm">
++                  <div className="min-w-0 flex-1">
++                    <p className="truncate font-semibold">{row.studentName}</p>
++                    <p className="truncate text-xs text-slate-500">{row.itemTitle}</p>
++                  </div>
++                  <div className="text-right">
++                    <p className="font-semibold">{money(row.amount)}</p>
++                    <p className="text-xs text-slate-500">{row.purchasedAt && timestamp(row.purchasedAt)}</p>
++                  </div>
++                </li>
++              ))}
++            </ul>
++          )}
++        </section>
++        <section className="admin-panel self-start p-4 sm:p-5">
++          <h2 className="admin-heading mb-3">Quick actions</h2>
++          {actions.map(({ key, label, icon: Icon }) => (
++            <Link
++              key={key}
++              to="/admin/dashboard"
++              search={{ tab: key }}
++              className="group flex min-h-14 items-center gap-3 text-sm font-semibold text-slate-700 hover:text-blue-700"
++            >
++              <span className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-700">
++                <Icon size={17} />
++              </span>
++              {label}
++              <ArrowRight size={15} className="ml-auto text-slate-400 group-hover:text-blue-700" />
++            </Link>
++          ))}
++        </section>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/admin/question-reports-module.tsx b/src/components/admin/question-reports-module.tsx
+index 6e315b76fec8acf056ce213815a8d39927722c63..86fd38b6e2f5831d54d27d4251adc0d21c787373 100644
+--- a/src/components/admin/question-reports-module.tsx
++++ b/src/components/admin/question-reports-module.tsx
+@@ -3,7 +3,7 @@
+ // The "Question reports" tab in admin.dashboard.tsx. Students flag a PYQ they
+ // think is wrong; this is the queue admins work through, most-reported first.
+ // Own file per project convention; wired into ModuleRouter like BlogHubModule.
+-import { useCallback, useEffect, useState } from "react";
++import { useCallback, useEffect, useRef, useState } from "react";
+ import { IconLoader2 as Loader2 } from "@tabler/icons-react";
+ import { SmartContent } from "@/lib/smart-content";
+ import { listQuestionReports, resolveQuestionReports } from "@/server-functions/question-reports";
+@@ -20,24 +20,29 @@ const FILTERS: { key: Filter; label: string }[] = [
+ export function QuestionReportsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
+   const [filter, setFilter] = useState<Filter>("open");
+   const [groups, setGroups] = useState<QuestionReportGroup[] | null>(null);
+-  const [openTotal, setOpenTotal] = useState(0);
++  const [openTotal, setOpenTotal] = useState<number | null>(null);
++  const request = useRef(0);
+   const [error, setError] = useState<string | null>(null);
+ 
+   const load = useCallback(async () => {
++    const id = ++request.current;
++    setError(null);
+     try {
+       const token = await adminUser.getIdToken();
+       const res = await listQuestionReports({ data: { token, status: filter } });
++      if (request.current !== id) return;
+       setGroups(res.groups);
+       setOpenTotal(res.openTotal);
+       setError(null);
+-    } catch (e) {
+-      setError(e instanceof Error ? e.message : "Could not load reports.");
++    } catch {
++      if (request.current === id) { setError("Couldn’t load question reports."); setOpenTotal(null); }
+     }
+   }, [adminUser, filter]);
+ 
+   useEffect(() => {
+     setGroups(null);
+     void load();
++    return () => { request.current++; };
+   }, [load]);
+ 
+   return (
+@@ -45,8 +50,8 @@ export function QuestionReportsModule({ adminUser }: { adminUser: { getIdToken:
+       <div>
+         <h2 className="font-display text-xl font-extrabold tracking-tight">Question reports</h2>
+         <p className="mt-1 text-sm text-muted-foreground">
+-          Students flag PYQs they think are wrong. A question reported by several students is the most likely to have a bad answer key.
+-          <b className="ml-1 text-foreground">{openTotal}</b> open report{openTotal === 1 ? "" : "s"}.
++          Review up to 1,000 recent reports per filter, grouped by question.
++          {openTotal !== null && <span className="ml-1 font-semibold text-foreground">{openTotal} open report{openTotal === 1 ? "" : "s"}.</span>}
+         </p>
+       </div>
+ 
+@@ -64,7 +69,9 @@ export function QuestionReportsModule({ adminUser }: { adminUser: { getIdToken:
+       </div>
+ 
+       {error ? (
+-        <p className="rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">{error}</p>
++        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-red-50 p-4 text-sm text-red-800">
++          {error}<button className="admin-control" onClick={() => void load()}>Try again</button>
++        </div>
+       ) : groups === null ? (
+         <div className="flex justify-center py-12">
+           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+@@ -89,13 +96,17 @@ function GroupCard({ g, adminUser, onChanged }: { g: QuestionReportGroup; adminU
+   const [busy, setBusy] = useState(false);
+   const [showSolution, setShowSolution] = useState(false);
+   const q = g.question;
++  const [saveError, setSaveError] = useState(false);
+ 
+   async function act(status: ReportStatus) {
++    setSaveError(false);
+     setBusy(true);
+     try {
+       const token = await adminUser.getIdToken();
+       await resolveQuestionReports({ data: { token, questionId: g.questionId, status, adminNote } });
+       onChanged();
++    } catch {
++      setSaveError(true);
+     } finally {
+       setBusy(false);
+     }
+@@ -114,6 +125,7 @@ function GroupCard({ g, adminUser, onChanged }: { g: QuestionReportGroup; adminU
+         ))}
+       </div>
+ 
++      {saveError && <p role="alert" className="mt-3 text-sm text-red-700">Couldn’t confirm this update. Refresh to check the report status.</p>}
+       {q ? (
+         <div className="mt-3">
+           <p className="text-xs text-muted-foreground">
+diff --git a/src/components/admin/workspace.css b/src/components/admin/workspace.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..6313775cfe1722eac05fac31cb21db96aadf560a
+--- /dev/null
++++ b/src/components/admin/workspace.css
+@@ -0,0 +1,95 @@
++/* Scoped to the admin route. Student and mentor pages use their existing theme. */
++.admin-space {
++  --background: #f6f8fb;
++  --foreground: #14213a;
++  --primary: #184fc1;
++  --border: #e0e6ef;
++  --secondary: #f3f6fb;
++  --sky-deep: #194fbc;
++  color: var(--foreground);
++  font-variant-numeric: tabular-nums;
++}
++.admin-space :is(a, button, input, textarea, select, summary):focus-visible {
++  outline: 3px solid #6595fa;
++  outline-offset: 2px;
++}
++.admin-body :is(.clay, .clay-sm) {
++  border-color: var(--border);
++  border-radius: 16px;
++  box-shadow: 0 2px 3px #1a326104;
++}
++.admin-body :is(input.clay-inset, textarea.clay-inset, select.clay-inset) {
++  background-color: white;
++  border: 1px solid #d6deeb;
++  border-radius: 10px;
++  min-height: 42px;
++}
++.admin-body :is(.clay-btn, .clay-btn-ghost, .clay-chip) {
++  border-radius: 10px;
++  min-height: 38px;
++}
++.admin-body :is(.clay-btn, .clay-btn-ghost) {
++  font-weight: 600;
++}
++.admin-body h1 {
++  font-size: clamp(1.45rem, 2.2vw, 1.8rem);
++  letter-spacing: -0.035em;
++  line-height: 1.22;
++}
++.admin-body :is(.text-foreground\/40, .text-foreground\/45, .text-foreground\/50) {
++  color: #5c6c81;
++}
++.admin-body .admin-panel {
++  background: white;
++  border: 1px solid var(--border);
++  border-radius: 16px;
++  min-width: 0;
++  box-shadow: 0 2px 3px #1a326104;
++}
++.admin-body .admin-heading {
++  font-size: 1rem;
++  font-weight: 700;
++  letter-spacing: -0.025em;
++  color: #14213a;
++}
++.admin-body .admin-control {
++  display: inline-flex;
++  min-height: 40px;
++  align-items: center;
++  justify-content: center;
++  gap: 8px;
++  padding: 0 14px;
++  border-radius: 10px;
++  border: 1px solid var(--border);
++  background: white;
++  font-size: 0.84rem;
++  font-weight: 600;
++}
++.admin-body .admin-control:hover {
++  background: #f4f7fe;
++  border-color: #cad8eb;
++}
++.admin-body .admin-control:disabled {
++  opacity: 0.6;
++  cursor: wait;
++}
++@media (max-width: 639px) {
++  .admin-body :is(.clay-btn, .clay-btn-ghost, .clay-chip, .admin-control) {
++    min-height: 44px;
++  }
++  .admin-body :is(input:not([type="checkbox"], [type="radio"]), textarea, select) {
++    font-size: 16px;
++    max-width: 100%;
++  }
++  .admin-body :is(h1, h2, h3, p) {
++    overflow-wrap: anywhere;
++  }
++}
++@media (prefers-reduced-motion: reduce) {
++  .admin-space *,
++  .admin-space *::before,
++  .admin-space *::after {
++    transition-duration: 0s !important;
++    animation-duration: 0.01ms !important;
++  }
++}
+diff --git a/src/components/admin/workspace.tsx b/src/components/admin/workspace.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..20728bef7a92ea3211f75e62e46172086dc787b5
+--- /dev/null
++++ b/src/components/admin/workspace.tsx
+@@ -0,0 +1,291 @@
++import { useEffect, useRef, useState, type ReactNode } from "react";
++import { Link } from "@tanstack/react-router";
++import {
++  BookOpen,
++  Boxes,
++  ChevronRight,
++  ChevronsUpDown,
++  CreditCard,
++  FileText,
++  Inbox,
++  LayoutGrid,
++  LogOut,
++  Menu,
++  Search,
++  Settings2,
++  ShieldCheck,
++  TrendingUp,
++  Users,
++} from "lucide-react";
++import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
++import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
++import {
++  Command,
++  CommandEmpty,
++  CommandGroup,
++  CommandInput,
++  CommandItem,
++  CommandList,
++} from "@/components/ui/command";
++import { adminSections, sectionFor, sections, type ModuleKey } from "@/lib/admin-sections";
++
++const icons = {
++  Overview: LayoutGrid,
++  "Question bank": BookOpen,
++  "Tests & bundles": Boxes,
++  Publishing: FileText,
++  People: Users,
++  Sales: CreditCard,
++  Growth: TrendingUp,
++  Inbox,
++  Maintenance: Settings2,
++} satisfies Record<(typeof adminSections)[number]["name"], typeof LayoutGrid>;
++
++type WorkspaceProps = {
++  active: ModuleKey;
++  email?: string;
++  signOut: () => void;
++  select: (key: ModuleKey) => void;
++  children: ReactNode;
++};
++
++function Navigation({
++  active,
++  email,
++  signOut,
++  dismiss,
++}: Pick<WorkspaceProps, "active" | "email" | "signOut"> & { dismiss?: () => void }) {
++  const current = sectionFor(active);
++  return (
++    <div className="flex h-full min-h-0 flex-col bg-white text-slate-900">
++      <div className="flex h-[72px] shrink-0 items-center gap-2.5 px-5">
++        <img src="/edurack-logo.webp" width="36" height="36" alt="" />
++        <span className="text-xl font-extrabold tracking-tight">edurack</span>
++        <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
++          Admin
++        </span>
++      </div>
++      <nav aria-label="Admin sections" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-3">
++        {adminSections.map((group) => {
++          const Icon = icons[group.name];
++          const selected = group.name === current.name;
++          const bottom = group.name === "Maintenance";
++          return (
++            <div key={group.name} className={bottom ? "mt-auto pt-8" : undefined}>
++              <Link
++                to="/admin/dashboard"
++                search={{ tab: selected ? active : group.tools[0].key }}
++                onClick={dismiss}
++                aria-current={selected ? "page" : undefined}
++                className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors ${selected ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"}`}
++              >
++                <Icon size={18} strokeWidth={1.8} aria-hidden />
++                {group.name}
++                {selected && <ChevronRight size={15} className="ml-auto" aria-hidden />}
++              </Link>
++            </div>
++          );
++        })}
++      </nav>
++      <div className="shrink-0 border-t border-slate-200 p-3">
++        <div className="flex items-center gap-2 px-3 pt-2 text-xs text-slate-600">
++          <ShieldCheck size={16} className="shrink-0 text-blue-700" aria-hidden />
++          <span title={email} className="truncate">
++            {email || "Administrator"}
++          </span>
++        </div>
++        <button
++          type="button"
++          onClick={signOut}
++          className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
++        >
++          <LogOut size={17} />
++          Sign out
++        </button>
++      </div>
++    </div>
++  );
++}
++
++function ToolFinder({ select }: Pick<WorkspaceProps, "select">) {
++  const [open, setOpen] = useState(false);
++  useEffect(() => {
++    const shortcut = (event: KeyboardEvent) => {
++      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || event.isComposing) return;
++      if (
++        !open &&
++        (document.querySelector('[role="dialog"]') ||
++          (event.target as HTMLElement)?.closest("input,textarea,select,[contenteditable=true]"))
++      )
++        return;
++      event.preventDefault();
++      setOpen((v) => !v);
++    };
++    document.addEventListener("keydown", shortcut);
++    return () => document.removeEventListener("keydown", shortcut);
++  }, [open]);
++  return (
++    <Dialog open={open} onOpenChange={setOpen}>
++      <DialogTrigger asChild>
++        <button
++          aria-label="Find an admin tool"
++          aria-keyshortcuts="Control+k Meta+k"
++          className="inline-flex h-11 items-center gap-2 rounded-xl px-3 text-sm text-slate-600 hover:bg-slate-100 sm:h-10 sm:border sm:border-slate-200 sm:bg-slate-50"
++        >
++          <Search size={17} />
++          <span className="hidden sm:inline">Find a tool</span>
++          <kbd className="ml-8 hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs sm:block">
++            Ctrl K
++          </kbd>
++        </button>
++      </DialogTrigger>
++      <DialogContent
++        aria-describedby={undefined}
++        className="w-[94vw] overflow-hidden rounded-2xl bg-white p-0 [&>button]:right-2 [&>button]:top-1 [&>button]:grid [&>button]:size-10 [&>button]:place-items-center"
++      >
++        <DialogTitle className="sr-only">Find an admin tool</DialogTitle>
++        <Command
++          label="Admin tools"
++          className="bg-white"
++          filter={(value, query, keywords) => {
++            const haystack = [value, ...(keywords ?? [])].join(" ").toLowerCase();
++            const terms = query.trim().toLowerCase().split(/\s+/);
++            return terms.every((term) => haystack.includes(term)) ? 1 : 0;
++          }}
++        >
++          <CommandInput
++            placeholder="Search tools, e.g. NCERT or payments"
++            className="h-12 pr-10 text-base sm:text-sm"
++          />
++          <CommandList className="max-h-[min(52dvh,440px)] p-2">
++            <CommandEmpty>No matching tools. Try another term.</CommandEmpty>
++            {sections.map((group) => (
++              <CommandGroup key={group.name} heading={group.name}>
++                {group.tools.map((tool) => (
++                  <CommandItem
++                    key={tool.key}
++                    value={tool.key}
++                    keywords={[tool.label, tool.terms, group.name]}
++                    className="min-h-11 cursor-pointer rounded-lg px-3 data-[selected=true]:bg-blue-50 data-[selected=true]:text-blue-800"
++                    onSelect={() => {
++                      setOpen(false);
++                      select(tool.key);
++                    }}
++                  >
++                    {tool.label}
++                    <ChevronRight className="ml-auto" />
++                  </CommandItem>
++                ))}
++              </CommandGroup>
++            ))}
++          </CommandList>
++        </Command>
++      </DialogContent>
++    </Dialog>
++  );
++}
++
++export function AdminWorkspace({ active, email, signOut, select, children }: WorkspaceProps) {
++  const [open, setOpen] = useState(false);
++  const section = sectionFor(active);
++  const current = section.tools.find((t) => t.key === active)!;
++  const main = useRef<HTMLElement>(null);
++  const previous = useRef(active);
++  useEffect(() => {
++    if (previous.current !== active) {
++      previous.current = active;
++      main.current?.focus({ preventScroll: true });
++      window.scrollTo({ top: 0, behavior: "instant" });
++    }
++  }, [active]);
++  return (
++    <div className="admin-space flex min-h-dvh bg-[#f6f8fb]">
++      <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 border-r border-slate-200 lg:block">
++        <Navigation active={active} email={email} signOut={signOut} />
++      </aside>
++      <div className="min-w-0 flex-1">
++        <header className="flex min-h-16 items-center gap-2 border-b border-slate-200 bg-white px-2 sm:px-6 lg:px-8">
++          <Sheet open={open} onOpenChange={setOpen}>
++            <SheetTrigger asChild>
++              <button
++                aria-label="Open admin navigation"
++                className="grid size-11 shrink-0 place-items-center rounded-lg lg:hidden"
++              >
++                <Menu size={21} />
++              </button>
++            </SheetTrigger>
++            <SheetContent
++              side="left"
++              aria-describedby={undefined}
++              className="w-[min(90vw,308px)] p-0 data-[state=closed]:animate-none data-[state=open]:duration-150 [&>button]:right-1 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center"
++            >
++              <SheetTitle className="sr-only">Admin navigation</SheetTitle>
++              <Navigation active={active} email={email} signOut={signOut} dismiss={() => setOpen(false)} />
++            </SheetContent>
++          </Sheet>
++          <div className="mr-auto flex min-w-0 items-center gap-2 text-sm font-semibold">
++            <span className="hidden text-slate-500 sm:block">Admin</span>
++            <ChevronRight className="hidden text-slate-400 sm:block" size={15} />
++            {active === "overview" && (
++              <span className="flex items-center gap-2 sm:hidden">
++                <img src="/edurack-logo.webp" width="26" height="26" alt="" />
++                Edurack Admin
++              </span>
++            )}
++            <span className={active === "overview" ? "hidden sm:inline" : "truncate"}>{section.name}</span>
++          </div>
++          <ToolFinder select={select} />
++        </header>
++        <main
++          ref={main}
++          tabIndex={-1}
++          aria-label={current.label}
++          className="mx-auto max-w-[1440px] px-4 py-5 outline-none sm:px-6 sm:py-7 lg:px-8"
++        >
++          {section.tools.length > 1 && (
++            <>
++              <nav
++                className="mb-6 hidden flex-wrap gap-x-5 border-b border-slate-200 md:flex"
++                aria-label={section.name + " tools"}
++              >
++                {section.tools.map((t) => (
++                  <Link
++                    key={t.key}
++                    to="/admin/dashboard"
++                    search={{ tab: t.key }}
++                    aria-current={active === t.key ? "page" : undefined}
++                    className={`-mb-px inline-flex min-h-11 items-center border-b-2 px-0.5 text-sm font-semibold ${active === t.key ? "border-blue-700 text-blue-800" : "border-transparent text-slate-600 hover:text-slate-950"}`}
++                  >
++                    {t.label}
++                  </Link>
++                ))}
++              </nav>
++              <label className="relative mb-5 block md:hidden">
++                <span className="sr-only">Choose a tool in {section.name}</span>
++                <select
++                  value={active}
++                  onChange={(e) => {
++                    const tool = section.tools.find((t) => t.key === e.target.value);
++                    if (tool) select(tool.key);
++                  }}
++                  className="h-12 w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 pr-10 text-base font-semibold"
++                >
++                  {section.tools.map((t) => (
++                    <option key={t.key} value={t.key}>
++                      {t.label}
++                    </option>
++                  ))}
++                </select>
++                <ChevronsUpDown
++                  className="pointer-events-none absolute right-3 top-3.5 text-slate-500"
++                  size={19}
++                />
++              </label>
++            </>
++          )}
++          <div className="admin-body">{children}</div>
++        </main>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/lib/admin-period.ts b/src/lib/admin-period.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5fff27f4619c2764f7fc4cb8e3c76c6dc09d2039
+--- /dev/null
++++ b/src/lib/admin-period.ts
+@@ -0,0 +1,18 @@
++// Business days follow the Indian calendar, including when the host runs in UTC.
++const offset = 330 * 60_000;
++const day = 86_400_000;
++export const istDay = (date: Date) => new Date(date.getTime() + offset).toISOString().slice(0, 10);
++export function salesWindow(now: Date) {
++  const today = istDay(now);
++  const midnight = new Date(today + "T00:00:00+05:30").getTime();
++  const start = new Date(midnight - 29 * day);
++  const monthStart = new Date(today.slice(0, 7) + "-01T00:00:00+05:30");
++  const days = Array.from({ length: 30 }, (_, i) => istDay(new Date(start.getTime() + i * day)));
++  return { start, monthStart, days };
++}
++
++export type SalesDay = { date: string; gross: number; purchases: number };
++export function fillDays(days: string[], rows: SalesDay[]) {
++  const byDate = new Map(rows.map((row) => [row.date, row]));
++  return days.map((date) => byDate.get(date) ?? { date, gross: 0, purchases: 0 });
++}
+diff --git a/src/lib/admin-sections.ts b/src/lib/admin-sections.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c1ebcb1d8d32da9f7cf29f45bc3d0e7a7e8e621
+--- /dev/null
++++ b/src/lib/admin-sections.ts
+@@ -0,0 +1,98 @@
++// One registry drives legacy URL validation, section links and the tool finder.
++// Keep operations out of this registry. A selection must only open a screen.
++export const adminSections = [
++  {
++    name: "Overview",
++    tools: [{ key: "overview", label: "Overview", terms: "home dashboard overview summary totals" }],
++  },
++  {
++    name: "Question bank",
++    tools: [
++      { key: "questions", label: "Questions", terms: "upload json add edit question ingestion exam" },
++      {
++        key: "ncert",
++        label: "NCERT Line by Line",
++        terms: "chapter subject json upload topics visibility manage questions",
++      },
++      { key: "neetAnalytics", label: "NEET analytics", terms: "pyq coverage chapter difficulty topics csv" },
++    ],
++  },
++  {
++    name: "Tests & bundles",
++    tools: [
++      { key: "bundleManage", label: "Manage bundles", terms: "catalogue edit pricing publish" },
++      { key: "bundles", label: "Create bundle", terms: "new add series" },
++      { key: "testCore", label: "Test core", terms: "mock exam create test series" },
++      { key: "inspector", label: "Inspector", terms: "review preview verify bundle" },
++    ],
++  },
++  {
++    name: "Publishing",
++    tools: [
++      { key: "blogs", label: "Blog", terms: "article post editor documents" },
++      { key: "resources", label: "Free resources", terms: "study files notes pdf" },
++      { key: "jeeResources", label: "JEE resources", terms: "mains study files notes" },
++    ],
++  },
++  {
++    name: "People",
++    tools: [
++      { key: "students", label: "Students", terms: "directory profile devices accounts" },
++      { key: "mentors", label: "Mentors", terms: "mentor hub batches sessions" },
++      { key: "applications", label: "Mentor applications", terms: "pending approve onboarding verify creator" },
++      { key: "interns", label: "Interns", terms: "intern applications hire" },
++      { key: "internTrials", label: "Intern trials", terms: "pre hire sample tasks" },
++      { key: "team", label: "Team", terms: "admin staff activity" },
++    ],
++  },
++  {
++    name: "Sales",
++    tools: [
++      { key: "revenue", label: "Revenue", terms: "purchase ledger payments orders commission export csv" },
++      { key: "sellTests", label: "Sell tests", terms: "standalone test sales" },
++      { key: "pro", label: "Edurack Pro", terms: "subscription plan pricing membership sale festival" },
++      { key: "promoters", label: "Promoters", terms: "referral promotion" },
++    ],
++  },
++  {
++    name: "Growth",
++    tools: [
++      { key: "analytics", label: "Product analytics", terms: "posthog usage engagement traffic" },
++      { key: "growth", label: "Growth hub", terms: "conversion funnel trends" },
++      { key: "growthOps", label: "Growth ops", terms: "operations campaigns" },
++      { key: "outreach", label: "Outreach", terms: "email leads messages" },
++      { key: "leaderboard", label: "Student of the week", terms: "leaderboard winners" },
++    ],
++  },
++  {
++    name: "Inbox",
++    tools: [
++      { key: "tickets", label: "Student tickets", terms: "support help complaints" },
++      { key: "mentorTickets", label: "Mentor tickets", terms: "support help" },
++      { key: "promoterTickets", label: "Promoter tickets", terms: "support help" },
++      { key: "callbacks", label: "Callbacks", terms: "call back requests contact phone" },
++      { key: "reports", label: "Question reports", terms: "flagged issues corrections mistakes" },
++    ],
++  },
++  {
++    name: "Maintenance",
++    tools: [{ key: "dangerZone", label: "Danger zone", terms: "permanently delete bundle test" }],
++  },
++] as const;
++
++export type ModuleKey = (typeof adminSections)[number]["tools"][number]["key"];
++type AdminTool = { key: ModuleKey; label: string; terms: string };
++export type AdminSection = { name: string; tools: readonly AdminTool[] };
++export const sections: readonly AdminSection[] = adminSections;
++export const tools = sections.flatMap((group) => group.tools);
++export function isModuleKey(value: unknown): value is ModuleKey {
++  return tools.some((tool) => tool.key === value);
++}
++export function sectionFor(key: ModuleKey) {
++  return sections.find((group) => group.tools.some((tool) => tool.key === key))!;
++}
++export function readAdminSearch(search: Record<string, unknown>): { tab?: ModuleKey; ticketId?: string } {
++  const ticketId = typeof search.ticketId === "string" && search.ticketId ? search.ticketId : undefined;
++  const tab = isModuleKey(search.tab) ? search.tab : ticketId ? "tickets" : undefined;
++  return { tab, ticketId: tab === "tickets" ? ticketId : undefined };
++}
+diff --git a/src/routes/admin.dashboard.tsx b/src/routes/admin.dashboard.tsx
+index 97f848bdc124e2ace1fc5bb7da1bf3d343bd3f65..a045d690f08d54b24c419ef38e212e5a4dcbd4fb 100644
+--- a/src/routes/admin.dashboard.tsx
++++ b/src/routes/admin.dashboard.tsx
+@@ -1,30 +1,21 @@
+-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+-import { PromoterHubModule } from "@/components/promoter-hub-module";
+-import { useEffect, useMemo, useState, useRef, type FormEvent } from "react";
++import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
++import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel } from "@/components/ui/alert-dialog";
++import { CatchBoundary, createFileRoute, useNavigate } from "@tanstack/react-router";
++import { lazy, Suspense, useEffect, useMemo, useState, useRef, type FormEvent } from "react";
+ import { listAllMentorTickets, respondToMentorTicket } from "@/server-functions/admin";
+-import { IconLoader2 as Loader2, IconShieldCheck as ShieldCheck, IconLayoutDashboard as LayoutDashboard, IconTrash as Trash2, IconUsers as Users, IconSchool as GraduationCap, IconLogout as LogOut, IconUsersGroup as Users2, IconCurrencyRupee as IndianRupee, IconX as X, IconMenu2 as Menu, IconClipboardList as ClipboardList, IconSearch as Search, IconChevronDown as ChevronDown, IconAlertCircle as AlertCircle, IconLifebuoy as LifeBuoy, IconSend as Send, IconArrowUpRight as ArrowUpRight, IconArrowLeft as ArrowLeft, IconShoppingBag as ShoppingBag, IconCircleCheck as CheckCircle2, IconStack2 as Layers3, IconMail as Mail, IconPhone as Phone, IconMapPin as MapPin, IconStar as Star, IconFileText as FileText, IconCopy as Copy, IconBrandYoutube as Youtube, IconBrandInstagram as Instagram, IconBrandLinkedin as Linkedin, IconBrandX as Twitter, IconSpeakerphone as Megaphone, IconSend as SendIcon, IconBuilding as Building2, IconCalendar as Calendar, IconRosetteDiscountCheck as BadgeCheck, IconTag as Tag, IconProps, IconUserCheck as UserCheck, IconFlask as FlaskConical } from "@tabler/icons-react";
+-import { ClipboardCheck, Sparkles, Smartphone, MonitorOff, Package, Boxes, ListChecks, RefreshCw, Inbox, MessageSquareText, Wallet, FileCheck, UserPlus, ThumbsUp, ThumbsDown, Link2, PhoneCall, Flame, History } from "lucide-react";
++import { IconLoader2 as Loader2, IconShieldCheck as ShieldCheck, IconTrash as Trash2, IconSchool as GraduationCap, IconUsersGroup as Users2, IconCurrencyRupee as IndianRupee, IconX as X, IconSearch as Search, IconAlertCircle as AlertCircle, IconLifebuoy as LifeBuoy, IconSend as Send, IconArrowUpRight as ArrowUpRight, IconArrowLeft as ArrowLeft, IconShoppingBag as ShoppingBag, IconCircleCheck as CheckCircle2, IconStack2 as Layers3, IconMail as Mail, IconPhone as Phone, IconMapPin as MapPin, IconStar as Star, IconFileText as FileText, IconCopy as Copy, IconBrandYoutube as Youtube, IconBrandInstagram as Instagram, IconBrandLinkedin as Linkedin, IconBrandX as Twitter, IconSend as SendIcon, IconBuilding as Building2, IconCalendar as Calendar, IconRosetteDiscountCheck as BadgeCheck } from "@tabler/icons-react";
++import { Download, ClipboardCheck, Smartphone, MonitorOff, ListChecks, RefreshCw, Inbox, MessageSquareText, UserPlus, ThumbsUp, ThumbsDown, Link2, PhoneCall, Flame, History } from "lucide-react";
+ import { useAdminClaim } from "@/lib/use-admin-claim";
+-import { BlogHubModule } from "@/components/admin/blog-hub-module";
+-import { ProModule } from "@/components/admin/pro-module";
+-import { ProductAnalyticsModule } from "@/components/admin/product-analytics-module";
+-import { ResourcesModule } from "@/components/admin/resources-module";
+-import { JeeResourcesModule } from "@/components/admin/jee-resources-module";
+-import { QuestionReportsModule } from "@/components/admin/question-reports-module";
+-import { OutreachModule } from "@/components/admin/outreach-module";
+-import { TeamModule } from "@/components/admin/team-module";
+ import { getTeamOverview } from "@/server-functions/team";
+-import { GrowthHubModule } from "@/components/admin/growth-hub-module";
+-import { GrowthOpsModule } from "@/components/admin/growth-ops-module";
+-import { LeaderboardModule } from "@/components/admin/leaderboard-module";
+-import { IconTrendingUp as TrendingUpIcon, IconTrophy as TrophyIcon, IconUsersGroup as TeamIcon, IconChartBar as ChartBarIcon } from "@tabler/icons-react";
+ import { StudentPracticeActivity } from "@/components/admin/student-practice-activity";
+-import { NeetAnalyticsModule } from "@/components/admin/neet-analytics-module";
+-import { Flag as FlagIcon } from "lucide-react";
+ import { adminSignOutUser } from "@/lib/admin-auth-client";
+-import { installAdminFetchGuard } from "@/lib/admin-fetch-guard";import {
+-  getAdminAnalytics,
+-  listAllPurchasesAdmin, 
++import { installAdminFetchGuard } from "@/lib/admin-fetch-guard";
++import { AdminWorkspace } from "@/components/admin/workspace";
++import { OverviewModule } from "@/components/admin/overview";
++import { isModuleKey, readAdminSearch, type ModuleKey } from "@/lib/admin-sections";
++import workspaceCss from "@/components/admin/workspace.css?url";
++import {
++  listAllPurchasesAdmin,
+   listStudents,
+   updateApplicationVerification,
+   getAdminStudentFullProfile,
+@@ -57,107 +48,43 @@ import {
+ import { updateMentorLockedInfo } from "@/server-functions/mentor-auth";
+ import { getMentorOnboardingDetails, markMentorProfileCreated, markMentorshipBatchLinked } from "@/server-functions/mentor-onboarding";
+ import { EXAM_KEYS, EXAM_LABELS as EXAM_LABEL_MAP, type Track, type ExamKey } from "@/lib/admin-types";
+-import { BundleCreationModule, BundleManagementModule } from "@/components/bundle-modules";
+-import { TestCoreModule } from "@/components/test-core-module";
+-import { QuestionIngestionModule } from "@/components/question-ingestion-module";
+-import { BundleInspectorModule } from "@/components/bundle-inspector-module";
+-import { MentorHubModule } from "@/components/mentor-hub-module";
+-import { SellTestsAdminModule } from "@/components/sell-tests-admin-module";
+-import { InternHubModule } from "@/components/admin/intern-hub-module";
+-import { InternTrialModule } from "@/components/admin/intern-trial-module";
+ import { useForceLightTheme } from "@/lib/use-force-light-theme";
+ 
+ 
+-type ModuleKey =
+-  | "overview"
+-  | "bundles"
+-  | "bundleManage"
+-  | "testCore"
+-  | "questions"
+-  | "neetAnalytics"
+-  | "sellTests"
+-  | "pro"
+-  | "inspector"
+-  | "students"
+-  | "outreach"
+-  | "growth"
+-  | "growthOps"
+-  | "analytics"
+-  | "leaderboard"
+-  | "team"
+-  | "applications"
+-  | "mentors"
+-  | "promoters"
+-  | "blogs" 
+-  | "resources"
+-  | "jeeResources"
+-  | "interns"
+-  | "reports"
+-  | "internTrials"
+-  | "dangerZone"
+-  | "tickets";
+-
+-type ModuleDef = { key: ModuleKey; label: string; icon: typeof LayoutDashboard };
+-
+-// "Test Series" and "Announcements" have been removed entirely — Test Series
+-// wrote to a collection the real exam engine never reads, and Announcements
+-// posted somewhere the student dashboard doesn't read yet. Keeping either
+-// around just meant admins could enter data with no visible effect.
+-const MODULE_GROUPS: { label: string; items: ModuleDef[] }[] = [
+-  { label: "Overview", items: [{ key: "overview", label: "Overview", icon: LayoutDashboard }, { key: "growth", label: "Growth Hub", icon: TrendingUpIcon as any }, { key: "growthOps", label: "Growth ops", icon: ChartBarIcon as any }, { key: "analytics", label: "Analytics", icon: ChartBarIcon as any }, { key: "leaderboard", label: "Student of the week", icon: TrophyIcon as any }] },
+-  {
+-    label: "Content",
+-    items: [
+-      { key: "bundles", label: "Create Bundle", icon: Package  as any },
+-      { key: "bundleManage", label: "Manage Bundles", icon: Boxes  as any },
+-      { key: "testCore", label: "Test Core", icon: ClipboardList  as any },
+-      { key: "questions", label: "Questions", icon: ListChecks  as any },
+-      { key: "neetAnalytics", label: "NEET Analytics", icon: ChartBarIcon as any },
+-      { key: "sellTests", label: "Sell Tests", icon: Tag },
+-      { key: "pro", label: "Edurack Pro", icon: Sparkles as any },
+-      { key: "inspector", label: "Inspector", icon: Search },
+-      { key: "blogs", label: "Blog", icon: FileText },
+-      { key: "resources", label: "Free Resources", icon: FileText },
+-      { key: "jeeResources", label: "JEE Resources", icon: FileText },
+-
+-
+-
+-    ],
+-  },
+-  {
+-  label: "People",
+-  items: [
+-    { key: "team", label: "Team", icon: TeamIcon as any },
+-    { key: "students", label: "Students", icon: Users },
+-    { key: "outreach", label: "Outreach", icon: Mail as any },
+-    { key: "applications", label: "Applications", icon: FileCheck as any},
+-    { key: "mentors", label: "Mentors", icon: GraduationCap },
+-    { key: "promoters", label: "Promoters", icon: Megaphone },  // ← add (Megaphone already imported)
+-    { key: "interns", label: "Interns", icon: UserCheck as any },
+-    { key: "internTrials", label: "Intern Trials", icon: FlaskConical as any },
+-  ],
+-},
+-  { label: "Support", items: [{ key: "tickets", label: "Tickets", icon: LifeBuoy }, { key: "reports", label: "Question reports", icon: FlagIcon as any }] },
+-  { label: "Danger Zone", items: [{ key: "dangerZone", label: "Danger Zone", icon: Trash2 }] },
+-];
+-
+-const MODULE_LOOKUP: Record<ModuleKey, ModuleDef> = Object.fromEntries(
+-  MODULE_GROUPS.flatMap((g) => g.items).map((i) => [i.key, i]),
+-) as Record<ModuleKey, ModuleDef>;
+-const MODULE_KEYS = Object.keys(MODULE_LOOKUP) as ModuleKey[];
++// Editors and specialist tools are fetched only when opened.
++const PromoterHubModule = lazy(() => import("@/components/promoter-hub-module").then(m => ({ default: m.PromoterHubModule })));
++const BlogHubModule = lazy(() => import("@/components/admin/blog-hub-module").then(m => ({ default: m.BlogHubModule })));
++const ProModule = lazy(() => import("@/components/admin/pro-module").then(m => ({ default: m.ProModule })));
++const ProductAnalyticsModule = lazy(() => import("@/components/admin/product-analytics-module").then(m => ({ default: m.ProductAnalyticsModule })));
++const ResourcesModule = lazy(() => import("@/components/admin/resources-module").then(m => ({ default: m.ResourcesModule })));
++const JeeResourcesModule = lazy(() => import("@/components/admin/jee-resources-module").then(m => ({ default: m.JeeResourcesModule })));
++const QuestionReportsModule = lazy(() => import("@/components/admin/question-reports-module").then(m => ({ default: m.QuestionReportsModule })));
++const OutreachModule = lazy(() => import("@/components/admin/outreach-module").then(m => ({ default: m.OutreachModule })));
++const TeamModule = lazy(() => import("@/components/admin/team-module").then(m => ({ default: m.TeamModule })));
++const GrowthHubModule = lazy(() => import("@/components/admin/growth-hub-module").then(m => ({ default: m.GrowthHubModule })));
++const GrowthOpsModule = lazy(() => import("@/components/admin/growth-ops-module").then(m => ({ default: m.GrowthOpsModule })));
++const LeaderboardModule = lazy(() => import("@/components/admin/leaderboard-module").then(m => ({ default: m.LeaderboardModule })));
++const NcertLineByLineModule = lazy(() => import("@/components/admin/ncert-line-by-line-module").then(m => ({ default: m.NcertLineByLineModule })));
++const NeetAnalyticsModule = lazy(() => import("@/components/admin/neet-analytics-module").then(m => ({ default: m.NeetAnalyticsModule })));
++const BundleCreationModule = lazy(() => import("@/components/bundle-modules").then(m => ({ default: m.BundleCreationModule })));
++const BundleManagementModule = lazy(() => import("@/components/bundle-modules").then(m => ({ default: m.BundleManagementModule })));
++const TestCoreModule = lazy(() => import("@/components/test-core-module").then(m => ({ default: m.TestCoreModule })));
++const QuestionIngestionModule = lazy(() => import("@/components/question-ingestion-module").then(m => ({ default: m.QuestionIngestionModule })));
++const BundleInspectorModule = lazy(() => import("@/components/bundle-inspector-module").then(m => ({ default: m.BundleInspectorModule })));
++const MentorHubModule = lazy(() => import("@/components/mentor-hub-module").then(m => ({ default: m.MentorHubModule })));
++const SellTestsAdminModule = lazy(() => import("@/components/sell-tests-admin-module").then(m => ({ default: m.SellTestsAdminModule })));
++const InternHubModule = lazy(() => import("@/components/admin/intern-hub-module").then(m => ({ default: m.InternHubModule })));
++const InternTrialModule = lazy(() => import("@/components/admin/intern-trial-module").then(m => ({ default: m.InternTrialModule })));
+ 
+ export const Route = createFileRoute("/admin/dashboard")({
+   head: () => ({
++    links: [{ rel: "stylesheet", href: workspaceCss }],
+     meta: [
+-      { title: "Admin Command Center · Edurack" },
++      { title: "Admin dashboard · Edurack" },
+       { name: "robots", content: "noindex" },
+     ],
+   }),
+-  validateSearch: (search: Record<string, unknown>): { tab?: ModuleKey; ticketId?: string } => {
+-    const raw = typeof search.tab === "string" ? (search.tab as ModuleKey) : undefined;
+-    const ticketId = typeof search.ticketId === "string" ? search.ticketId : undefined;
+-    return { tab: raw && MODULE_KEYS.includes(raw) ? raw : undefined, ticketId };
+-  },
++  validateSearch: readAdminSearch,
+   component: AdminDashboardPage,
+ });
+ 
+@@ -194,7 +121,6 @@ function AdminDashboardPage() {
+   const navigate = useNavigate();
+   const { tab, ticketId } = Route.useSearch();
+   const activeModule: ModuleKey = tab ?? "overview";
+-  const [drawerOpen, setDrawerOpen] = useState(false);
+ 
+   // De-dupe, briefly cache and quietly retry admin data calls.
+   useEffect(() => installAdminFetchGuard(), []);
+@@ -217,8 +143,7 @@ function AdminDashboardPage() {
+   }, [adminUser, isAdmin]);
+ 
+   function setActiveModule(key: ModuleKey) {
+-    navigate({ to: "/admin/dashboard", search: { tab: key }, replace: true });
+-    setDrawerOpen(false);
++    navigate({ to: "/admin/dashboard", search: { tab: key } });
+   }
+ 
+   async function handleSignOut() {
+@@ -228,7 +153,7 @@ function AdminDashboardPage() {
+       console.error("Sign out failed:", err);
+     } finally {
+       navigate({ to: "/admin/auth" });
+-  }
++    }
+   }
+ 
+   if (loading || !adminUser || !isAdmin) {
+@@ -239,140 +164,23 @@ function AdminDashboardPage() {
+     );
+   }
+ 
+-  const adminEmail = (adminUser as { email?: string | null })?.email ?? undefined;
+-  const activeDef = MODULE_LOOKUP[activeModule];
+-
+-  return (
+-    <div className="relative min-h-screen bg-background">
+-
+-      <div className="flex min-h-screen">
+-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-background py-5 md:flex">
+-          <SidebarContent
+-            activeModule={activeModule}
+-            onSelect={setActiveModule}
+-            onSignOut={handleSignOut}
+-            adminEmail={adminEmail}
+-          />
+-        </aside>
+-
+-        <div className="flex min-w-0 flex-1 flex-col">
+-          <header className="clay-sm sticky top-0 z-20 mx-3 mt-3 flex items-center justify-between px-4 py-3 md:hidden">
+-            <div className="flex items-center gap-2">
+-              <div className="clay flex h-8 w-8 shrink-0 items-center justify-center">
+-                <ShieldCheck className="h-4 w-4 text-foreground/70" />
+-              </div>
+-              <span className="font-display text-sm font-bold text-foreground">{activeDef.label}</span>
+-            </div>
+-            <button
+-              onClick={() => setDrawerOpen(true)}
+-              className="clay-btn-ghost grid h-9 w-9 place-items-center"
+-              aria-label="Open menu"
+-            >
+-              <Menu className="h-4.5 w-4.5" />
+-            </button>
+-          </header>
+-
+-          {drawerOpen && (
+-            <div className="fixed inset-0 z-40 flex md:hidden">
+-              <div className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
+-              <div className="clay relative flex h-full w-[82%] max-w-xs flex-col rounded-l-none rounded-r-3xl py-5">
+-                <div className="mb-2 flex items-center justify-between px-4">
+-                  <span className="font-display text-sm font-bold text-foreground">Admin Center</span>
+-                  <button onClick={() => setDrawerOpen(false)} className="text-foreground/40 hover:text-foreground/70">
+-                    <X className="h-5 w-5" />
+-                  </button>
+-                </div>
+-                <SidebarContent
+-                  activeModule={activeModule}
+-                  onSelect={setActiveModule}
+-                  onSignOut={handleSignOut}
+-                  adminEmail={adminEmail}
+-                  compactHeader
+-                />
+-              </div>
+-            </div>
+-          )}
+-
+-          <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
+-            <div className="mx-auto max-w-5xl">
+-              <ModuleRouter activeModule={activeModule} adminUser={adminUser} ticketId={ticketId} onNavigate={(k) => setActiveModule(k as ModuleKey)} />
+-            </div>
+-          </main>
+-        </div>
+-      </div>
+-    </div>
+-  );
+-}
+-
+-function SidebarContent({
+-  activeModule,
+-  onSelect,
+-  onSignOut,
+-  adminEmail,
+-  compactHeader,
+-}: {
+-  activeModule: ModuleKey;
+-  onSelect: (key: ModuleKey) => void;
+-  onSignOut: () => void;
+-  adminEmail?: string;
+-  compactHeader?: boolean;
+-}) {
+   return (
+-    <>
+-      {!compactHeader && (
+-        <div className="mb-4 flex items-center gap-2 px-3">
+-          <div className="clay flex h-9 w-9 shrink-0 items-center justify-center">
+-            <ShieldCheck className="h-4 w-4 text-foreground/70" />
+-          </div>
+-          <span className="truncate font-display text-sm font-bold tracking-tight text-foreground">Admin Center</span>
++    <AdminWorkspace active={activeModule} email={adminUser.email ?? undefined} signOut={handleSignOut} select={setActiveModule}>
++      <CatchBoundary getResetKey={() => activeModule} errorComponent={() => (
++        <div className="admin-panel p-5" role="alert">
++          <h1 className="font-semibold">This tool couldn’t open</h1>
++          <p className="my-3 text-sm text-slate-600">Reload this page or choose another tool from the menu.</p>
++          <button className="admin-control" onClick={() => window.location.reload()}>Reload page</button>
+         </div>
+-      )}
+-
+-      <nav className="flex-1 space-y-4 overflow-y-auto px-3">
+-        {MODULE_GROUPS.map((group) => (
+-          <div key={group.label}>
+-            <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.15em] text-foreground/35">
+-              {group.label}
+-            </p>
+-            <div className="space-y-1">
+-              {group.items.map((m) => {
+-                const Icon = m.icon;
+-                const active = activeModule === m.key;
+-                return (
+-                  <button
+-                    key={m.key}
+-                    type="button"
+-                    onClick={() => onSelect(m.key)}
+-                    className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-all duration-200 ${
+-                      active ? "clay-btn text-white" : "text-foreground/70 hover:bg-foreground/5"
+-                    }`}
+-                  >
+-                    <Icon className="h-4 w-4 shrink-0" />
+-                    <span className="truncate">{m.label}</span>
+-                  </button>
+-                );
+-              })}
+-            </div>
+-          </div>
+-        ))}
+-      </nav>
+-
+-      <div className="mt-4 space-y-1 border-t border-foreground/5 px-3 pt-4">
+-        {adminEmail && (
+-          <p className="truncate px-3 text-xs text-foreground/40" title={adminEmail}>
+-            {adminEmail}
+-          </p>
+-        )}
+-        <button
+-          type="button"
+-          onClick={onSignOut}
+-          className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold text-foreground/60 transition-colors duration-200 hover:bg-foreground/5"
+-        >
+-          <LogOut className="h-4 w-4 shrink-0" />
+-          Sign out
+-        </button>
+-      </div>
+-    </>
++      )}>
++      <Suspense key={activeModule} fallback={<div role="status" className="flex items-center gap-3 py-16 text-sm text-slate-600">
++        <Loader2 className="size-5 animate-spin" />Loading workspace…
++      </div>}>
++        <ModuleRouter activeModule={activeModule} adminUser={adminUser} ticketId={ticketId}
++          onNavigate={key => { if (isModuleKey(key)) setActiveModule(key); }} />
++      </Suspense>
++      </CatchBoundary>
++    </AdminWorkspace>
+   );
+ }
+ 
+@@ -390,6 +198,10 @@ function ModuleRouter({
+   switch (activeModule) {
+     case "overview":
+       return <OverviewModule adminUser={adminUser} />;
++    case "revenue":
++      return <RevenueModule adminUser={adminUser} />;
++    case "ncert":
++      return <NcertLineByLineModule adminUser={adminUser} />;
+     case "bundles":
+       return <BundleCreationModule adminUser={adminUser} />;
+     case "bundleManage":
+@@ -439,11 +251,19 @@ function ModuleRouter({
+     case "internTrials":
+       return <InternTrialModule adminUser={adminUser} />;
+     case "tickets":
+-      return <TicketsModule adminUser={adminUser} initialTicketId={ticketId} />;
++      return <StudentTicketsPanel adminUser={adminUser} initialTicketId={ticketId} />;
++    case "mentorTickets":
++      return <MentorTicketsPanel adminUser={adminUser} />;
++    case "promoterTickets":
++      return <PromoterTicketsPanel adminUser={adminUser} />;
++    case "callbacks":
++      return <CallbackRequestsPanel adminUser={adminUser} />;
+     case "dangerZone":
+       return <DangerZoneModule adminUser={adminUser} />;
+-    default:
+-      return null;
++    default: {
++      const missing: never = activeModule;
++      throw new Error("Unknown admin tool " + missing);
++    }
+   }
+ }
+ 
+@@ -497,6 +317,7 @@ function FilterChip({
+   return (
+     <button
+       type="button"
++      aria-pressed={active}
+       onClick={onClick}
+       className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
+         active ? "clay-btn text-white" : "clay-chip text-foreground/70 hover:bg-foreground/5"
+@@ -507,34 +328,14 @@ function FilterChip({
+   );
+ }
+ 
+-// ─── Module: Overview ────────────────────────────────────────────────────────
+-type RecentPurchase = {
+-  studentName: string;
+-  itemTitle: string;
+-  itemType: "bundle" | "mentorship";
+-  amount: number;
+-  purchasedAt: string | null;
+-};
+-type Analytics = {
+-  totalStudents: number;
+-  totalRevenue: number;
+-  monthlyRevenue: number;
+-  totalPurchases: number;
+-  mockTestsTaken: number;
+-  /** The free, no-signup CBT demos (landing page + /simulator/live). Anonymous by
+-   * design, so this is a site-wide count only — it can't be tied to a student. */
+-  demoTestsTaken: number;
+-  recentPurchases: RecentPurchase[];
+-  topBundles: { title: string; revenue: number; purchaseCount: number }[];
+-};
+-
++// ─── Sales ledger ────────────────────────────────────────────────────────────
+ type PurchaseLedgerRow = {
+   id: string;
+   uid: string;
+   studentName: string;
+   studentEmail: string | null;
+   studentMobile: string | null;
+-  itemType: "bundle" | "mentorship";
++  itemType: "bundle" | "mentorship" | "mentorTest";
+   itemId: string;
+   itemTitle: string;
+   amount: number;
+@@ -549,7 +350,7 @@ type PurchaseLedgerRow = {
+ 
+ type TopRevenueItem = {
+   itemId: string;
+-  itemType: "bundle" | "mentorship";
++  itemType: "bundle" | "mentorship" | "mentorTest";
+   title: string;
+   mentorName: string | null;
+   revenue: number;
+@@ -593,13 +394,13 @@ function downloadCsv(filename: string, csv: string) {
+ }
+ 
+ function csvCell(value: string | number) {
+-  const str = String(value);
+-  return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
++  const raw = String(value);
++  const str = typeof value === "string" && /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
++  return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+ }
+ 
+-function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
+-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
+-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
++function RevenueModule({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
++  const [kind, setKind] = useState<"all" | PurchaseLedgerRow["itemType"]>("all");
+   const [ledger, setLedger] = useState<PurchaseLedgerRow[] | null>(null);
+   const [ledgerStatus, setLedgerStatus] = useState<"loading" | "ready" | "error">("loading");
+ 
+@@ -607,18 +408,6 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+   const [recentVisible, setRecentVisible] = useState(RECENT_PAGE_SIZE);
+   const [selectedPurchase, setSelectedPurchase] = useState<PurchaseLedgerRow | null>(null);
+ 
+-  async function load() {
+-    setStatus("loading");
+-    try {
+-      const token = await adminUser.getIdToken();
+-      const data = await getAdminAnalytics({ data: { token } });
+-      setAnalytics(data as unknown as Analytics);
+-      setStatus("ready");
+-    } catch {
+-      setStatus("error");
+-    }
+-  }
+-
+   async function loadLedger() {
+     setLedgerStatus("loading");
+     try {
+@@ -632,22 +421,20 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+   }
+ 
+   useEffect(() => {
+-    load();
+     loadLedger();
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, []);
+ 
+   const filteredRecent = useMemo(() => {
+     if (!ledger) return [];
+-    return ledger.filter((r) => purchaseMatchesQuery(r, recentQuery));
+-  }, [ledger, recentQuery]);
++    return ledger.filter((r) => (kind === "all" || r.itemType === kind) && purchaseMatchesQuery(r, recentQuery));
++  }, [ledger, recentQuery, kind]);
+ 
+   const visibleRecent = filteredRecent.slice(0, recentVisible);
+ 
+   const topRevenueItems: TopRevenueItem[] = useMemo(() => {
+-    if (!ledger) return [];
+     const byItem = new Map<string, TopRevenueItem>();
+-    for (const r of ledger) {
++    for (const r of filteredRecent) {
+       const key = `${r.itemType}:${r.itemId}`;
+       const entry = byItem.get(key) ?? {
+         itemId: r.itemId,
+@@ -669,10 +456,10 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+     return Array.from(byItem.values())
+       .sort((a, b) => b.revenue - a.revenue)
+       .slice(0, 5);
+-  }, [ledger]);
++  }, [filteredRecent]);
+ 
+   function handleDownloadRevenueCsv() {
+-    if (!ledger || ledger.length === 0) return;
++    if (filteredRecent.length === 0) return;
+ 
+     const lines: string[] = [];
+     lines.push(
+@@ -680,7 +467,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+         .map(csvCell)
+         .join(","),
+     );
+-    for (const r of ledger) {
++    for (const r of filteredRecent) {
+       lines.push(
+         [
+           formatDate(r.purchasedAt),
+@@ -699,10 +486,10 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+       );
+     }
+ 
+-    const totalPlatform = ledger.reduce((sum, r) => sum + r.platformAmount, 0);
+-    const totalGross = ledger.reduce((sum, r) => sum + r.amount, 0);
++    const totalPlatform = filteredRecent.reduce((sum, r) => sum + r.platformAmount, 0);
++    const totalGross = filteredRecent.reduce((sum, r) => sum + r.amount, 0);
+     const netByMentor = new Map<string, number>();
+-    for (const r of ledger) {
++    for (const r of filteredRecent) {
+       if (!r.mentorName) continue;
+       netByMentor.set(r.mentorName, (netByMentor.get(r.mentorName) ?? 0) + r.mentorNetAmount);
+     }
+@@ -728,92 +515,53 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+     downloadCsv(`edurack-revenue-${new Date().toISOString().slice(0, 10)}.csv`, lines.join("\n"));
+   }
+ 
+-  if (status === "error") {
+-    return (
+-      <div>
+-        <ModuleHeader title="Executive Analytics" subtitle="Platform-wide numbers at a glance." />
+-        <div className="clay p-5">
+-          <ErrorState message="Couldn't load analytics. Check your connection and try again." onRetry={load} />
+-        </div>
+-      </div>
+-    );
+-  }
+-
+-  const loading = status === "loading";
++  const summary = filteredRecent.reduce((totals, row) => ({
++    gross: totals.gross + row.amount,
++    platform: totals.platform + row.platformAmount,
++    mentors: totals.mentors + row.mentorNetAmount,
++  }), { gross: 0, platform: 0, mentors: 0 });
+ 
+   return (
+     <div>
+-      <ModuleHeader title="Executive Analytics" subtitle="Platform-wide numbers at a glance." />
+-
+-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+-        <MetricCard
+-          icon={Users2}
+-          accent="sky"
+-          label="Total Students"
+-          loading={loading}
+-          value={analytics ? analytics.totalStudents.toLocaleString() : "—"}
+-        />
+-        <button
+-          type="button"
+-          onClick={handleDownloadRevenueCsv}
+-          disabled={!ledger || ledger.length === 0}
+-          className="text-left disabled:cursor-not-allowed disabled:opacity-60"
+-          title="Click to download the full revenue CSV"
+-        >
+-          <MetricCard
+-            icon={IndianRupee}
+-            accent="mint"
+-            label="Total Revenue (click to export CSV)"
+-            loading={loading}
+-            value={analytics ? currency.format(analytics.totalRevenue) : "—"}
+-            sub={analytics ? `${currency.format(analytics.monthlyRevenue)} this month` : undefined}
+-          />
++      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
++        <div>
++          <h1 className="font-bold">Revenue</h1>
++          <p className="mt-1 text-sm text-slate-600">Purchases include free claims. Totals and exports follow your filters.</p>
++        </div>
++        <button type="button" className="admin-control" onClick={handleDownloadRevenueCsv}
++          disabled={ledgerStatus !== "ready" || !filteredRecent.length}>
++          <Download size={16} />Export CSV ({filteredRecent.length})
+         </button>
+-        <MetricCard
+-          icon={ClipboardCheck  as any}
+-          accent="coral"
+-          label="Mock Tests Taken"
+-          loading={loading}
+-          value={analytics ? analytics.mockTestsTaken.toLocaleString() : "—"}
+-        />
+-        <MetricCard
+-          icon={ShoppingBag}
+-          accent="teal"
+-          label="Total Purchases"
+-          loading={loading}
+-          value={analytics ? analytics.totalPurchases.toLocaleString() : "—"}
+-        />
+-        <MetricCard
+-          icon={FlaskConical as any}
+-          accent="coral"
+-          label="Demo Tests Taken"
+-          loading={loading}
+-          value={analytics ? analytics.demoTestsTaken.toLocaleString() : "—"}
+-          sub="Anonymous — landing + /simulator/live"
+-        />
+       </div>
+-
+-      <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
++      <div className="mb-5 flex flex-col gap-3 sm:flex-row">
++        <div className="relative min-w-0 flex-1">
++          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
++          <input type="search" aria-label="Search purchases" value={recentQuery}
++            onChange={e => { setRecentQuery(e.target.value); setRecentVisible(RECENT_PAGE_SIZE); }}
++            placeholder="Student, item, mentor or payment ID" className="clay-inset h-11 w-full pl-10 pr-3 text-sm" />
++        </div>
++        <select aria-label="Purchase type" className="clay-inset h-11 px-3 text-sm" value={kind}
++          onChange={e => { setKind(e.target.value as typeof kind); setRecentVisible(RECENT_PAGE_SIZE); }}>
++          <option value="all">All products</option>
++          <option value="bundle">Test bundles</option>
++          <option value="mentorship">Mentorships</option>
++          <option value="mentorTest">Mentor tests</option>
++        </select>
++        {(kind !== "all" || recentQuery) && <button className="admin-control" onClick={() => {
++          setKind("all"); setRecentQuery(""); setRecentVisible(RECENT_PAGE_SIZE);
++        }}>Reset</button>}
++      </div>
++      {ledgerStatus === "ready" && <div className="grid gap-3 sm:grid-cols-3">
++        {([["Gross revenue", summary.gross], ["Edurack share", summary.platform], ["Mentor share", summary.mentors]] as const).map(([name, amount]) =>
++          <section key={name} className="admin-panel flex flex-wrap items-center justify-between gap-2 p-4 sm:block">
++            <h2 className="text-sm font-medium text-slate-600">{name}</h2>
++            <p className="text-xl font-bold tracking-tight sm:mt-2">{currency.format(amount)}</p>
++          </section>)}
++      </div>}
++      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
+         {/* Recent purchases feed — searchable, paginated, click for full detail */}
+         <div className="clay p-5 sm:p-6">
+-          <div className="mb-3 flex items-center gap-2">
+-            <Wallet className="h-4 w-4 text-foreground/60" />
+-            <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">Recent purchases</h2>
+-          </div>
+-
+-          <div className="relative mb-3">
+-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/30" />
+-            <input
+-              value={recentQuery}
+-              onChange={(e) => {
+-                setRecentQuery(e.target.value);
+-                setRecentVisible(RECENT_PAGE_SIZE);
+-              }}
+-              placeholder="Search name, email, mobile, item, mentor, amount, payment ID…"
+-              className="clay-inset w-full rounded-2xl py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-foreground/40 focus:outline-none"
+-            />
+-          </div>
+-
++          <h2 className="admin-heading mb-3" aria-live="polite">Purchases {ledgerStatus === "ready" && `(${filteredRecent.length})`}</h2>
+           {ledgerStatus === "loading" ? (
+             <div className="space-y-2">
+               {Array.from({ length: 4 }).map((_, i) => (
+@@ -823,7 +571,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+           ) : ledgerStatus === "error" ? (
+             <ErrorState message="Couldn't load purchases." onRetry={loadLedger} />
+           ) : filteredRecent.length === 0 ? (
+-            <EmptyState message={recentQuery ? "No purchases match your search." : "No purchases yet."} />
++            <EmptyState message={(recentQuery || kind !== "all") ? "No purchases match these filters." : "No purchases yet."} />
+           ) : (
+             <>
+               <ul className="space-y-2">
+@@ -861,20 +609,17 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+ 
+         {/* Top revenue items — bundles (100% platform) vs mentorship batches (split) */}
+         <div className="clay p-5 sm:p-6">
+-          <div className="mb-4 flex items-center gap-2">
+-            <Layers3 className="h-4 w-4 text-foreground/60" />
+-            <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">
+-              Top items by revenue
+-            </h2>
+-          </div>
++          <h2 className="admin-heading mb-3">Top items by revenue</h2>
+           {ledgerStatus === "loading" ? (
+             <div className="space-y-2">
+               {Array.from({ length: 4 }).map((_, i) => (
+                 <div key={i} className="clay-inset h-20 animate-pulse rounded-2xl bg-foreground/5" />
+               ))}
+             </div>
++          ) : ledgerStatus === "error" ? (
++            <p className="text-sm text-slate-600">Rankings unavailable until purchases load.</p>
+           ) : topRevenueItems.length === 0 ? (
+-            <EmptyState message="No sales yet." />
++            <EmptyState message="No sales to show." />
+           ) : (
+             <ul className="space-y-2">
+               {topRevenueItems.map((b) => {
+@@ -889,7 +634,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+                     </div>
+                     <p className="text-xs text-foreground/50">
+                       {b.purchaseCount} purchase{b.purchaseCount !== 1 ? "s" : ""}
+-                      {b.itemType === "mentorship" && b.mentorName ? ` · Mentor: ${b.mentorName}` : " · Test series"}
++                      {b.itemType === "bundle" ? " · Test bundle" : " · " + (b.mentorName || "Unassigned mentor")}
+                       {b.promotionPercent != null ? ` · Promo boost: ${b.promotionPercent}% (configured)` : ""}
+                     </p>
+                     <div className="clay-inset mt-2 flex h-2 overflow-hidden rounded-full">
+@@ -898,7 +643,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+                     </div>
+                     <div className="mt-1 flex items-center justify-between text-[11px] text-foreground/50">
+                       <span>Edurack: {currency.format(b.platformAmount)} ({platformPct}%)</span>
+-                      {b.itemType === "mentorship" && (
++                      {b.itemType !== "bundle" && (
+                         <span>Mentor: {currency.format(b.mentorNetAmount)} ({100 - platformPct}%)</span>
+                       )}
+                     </div>
+@@ -919,27 +664,14 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+ 
+ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerRow; onClose: () => void }) {
+   return (
+-    <div className="fixed inset-0 z-50 flex justify-end">
+-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+-      <div className="clay relative flex h-full w-full max-w-md flex-col overflow-y-auto rounded-l-3xl rounded-r-none p-5 sm:p-6">
+-        <div className="mb-4 flex items-center justify-between">
+-          <button
+-            onClick={onClose}
+-            className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-semibold text-foreground/60 hover:text-foreground"
+-          >
+-            <ArrowLeft className="h-4 w-4" />
+-            Close
+-          </button>
+-          <button onClick={onClose} className="text-foreground/40 hover:text-foreground/70 sm:hidden">
+-            <X className="h-5 w-5" />
+-          </button>
+-        </div>
+-
++    <Sheet open onOpenChange={open => { if (!open) onClose(); }}>
++      <SheetContent aria-describedby={undefined} className="w-full max-w-md overflow-y-auto bg-white p-5 [overflow-wrap:anywhere] sm:p-6">
++        <SheetTitle className="mb-5">Purchase details</SheetTitle>
+         <div className="space-y-4">
+           <div className="clay-inset p-4">
+             <p className="font-display text-lg font-bold text-foreground">{purchase.itemTitle}</p>
+             <p className="mt-1 text-xs uppercase tracking-wide text-foreground/40">
+-              {purchase.itemType === "bundle" ? "Test series bundle" : "Mentorship batch"}
++              {purchase.itemType === "bundle" ? "Test series bundle" : purchase.itemType === "mentorTest" ? "Mentor test" : "Mentorship batch"}
+             </p>
+             <p className="mt-3 text-2xl font-bold text-foreground">{currency.format(purchase.amount)}</p>
+             <p className="text-xs text-foreground/50">{formatDateTime(purchase.purchasedAt)}</p>
+@@ -967,7 +699,7 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
+               <li>
+                 Edurack earned: <strong className="text-foreground">{currency.format(purchase.platformAmount)}</strong>
+               </li>
+-              {purchase.itemType === "mentorship" && (
++              {purchase.itemType !== "bundle" && (
+                 <>
+                   <li>
+                     Mentor: <strong className="text-foreground">{purchase.mentorName ?? "Unassigned"}</strong>
+@@ -975,12 +707,12 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
+                   <li>
+                     Mentor net earned: <strong className="text-foreground">{currency.format(purchase.mentorNetAmount)}</strong>
+                   </li>
+-                  <li>
++                  {purchase.itemType === "mentorship" && <li>
+                     Promotion boost rate:{" "}
+                     <strong className="text-foreground">
+                       {purchase.promotionPercent != null ? `${purchase.promotionPercent}% (configured on batch)` : "—"}
+                     </strong>
+-                  </li>
++                  </li>}
+                 </>
+               )}
+             </ul>
+@@ -1000,52 +732,11 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
+             </ul>
+           </DrawerSection>
+         </div>
+-      </div>
+-    </div>
++      </SheetContent>
++    </Sheet>
+   );
+ }
+ 
+-function MetricCard({
+-  label,
+-  value,
+-  sub,
+-  icon: Icon,
+-  accent,
+-  loading,
+-}: {
+-  label: string;
+-  value: string;
+-  sub?: string;
+-  icon: typeof Users2;
+-  accent: "sky" | "teal" | "mint" | "coral";
+-  loading?: boolean;
+-}) {
+-  const accentVar = {
+-    sky: "var(--sky-soft)",
+-    teal: "var(--teal-soft)",
+-    mint: "var(--mint-soft)",
+-    coral: "var(--coral-soft)",
+-  }[accent];
+-
+-  return (
+-    <div className="clay p-5 transition-transform duration-300 hover:border-primary/60">
+-      <div
+-        className="clay-inset mb-3 flex h-10 w-10 items-center justify-center rounded-2xl"
+-        style={{ background: accentVar }}
+-      >
+-        <Icon className="h-5 w-5 text-foreground/60" />
+-      </div>
+-      {loading ? (
+-        <div className="h-8 w-20 animate-pulse rounded-full bg-foreground/10" />
+-      ) : (
+-        <p className="font-display text-2xl font-bold tracking-tight text-foreground">{value}</p>
+-      )}
+-      <p className="mt-1 text-xs font-medium text-foreground/60">{label}</p>
+-      {sub && !loading && <p className="mt-0.5 text-[11px] text-foreground/40">{sub}</p>}
+-    </div>
+-  );
+-
+-}
+ // ─── Module: Student Directory (with 360° profile drawer) ──────────────────
+ type StudentRow = {
+   uid: string;
+@@ -1182,7 +873,7 @@ function StudentProfileDrawer({
+   }
+ 
+   function goToTicket(ticketId: string) {
+-    navigate({ to: "/admin/dashboard", search: { tab: "tickets", ticketId }, replace: true });
++    navigate({ to: "/admin/dashboard", search: { tab: "tickets", ticketId } });
+   }
+ 
+   return (
+@@ -1506,6 +1197,8 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+   const [students, setStudents] = useState<StudentRow[] | null>(null);
+   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+   const [query, setQuery] = useState("");
++  const [page, setPage] = useState(0);
++  const [exam, setExam] = useState("");
+   const [openUid, setOpenUid] = useState<string | null>(null);
+ 
+   async function load() {
+@@ -1528,13 +1221,16 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+   const filtered = useMemo(() => {
+     if (!students) return [];
+     const q = query.trim().toLowerCase();
+-    if (!q) return students;
+-    return students.filter((s) => s.fullName?.toLowerCase().includes(q) || s.email?.toLowerCase().includes(q));
+-  }, [students, query]);
++    return students.filter(s => (!exam || s.targetExam === exam) &&
++      (!q || [s.fullName, s.uid, s.email, s.track, s.targetExam].join(" ").toLowerCase().includes(q)));
++  }, [students, query, exam]);
+ 
++  const exams = [...new Set(students?.map(s => s.targetExam).filter(Boolean))].sort();
++  const pageSize = 25;
++  const rows = filtered.slice(page * pageSize, (page + 1) * pageSize);
+   return (
+     <div>
+-      <ModuleHeader title="Student Directory" subtitle="Every onboarded student — tap a row for the full 360° view." />
++      <ModuleHeader title="Students" subtitle="Open a profile to review practice, purchases, tickets and devices." />
+ 
+       <div className="clay p-5 sm:p-6">
+         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+@@ -1542,11 +1238,16 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/30" />
+             <input
+               value={query}
+-              onChange={(e) => setQuery(e.target.value)}
+-              placeholder="Search by name or email…"
++              onChange={(e) => { setPage(0); setQuery(e.target.value); }}
++              type="search" aria-label="Search students" placeholder="Name, email, UID, track or exam"
+               className="clay-inset w-full rounded-2xl py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-foreground/40 focus:outline-none"
+             />
+           </div>
++          <select aria-label="Filter by target exam" className="clay-inset min-h-11 px-3 text-sm sm:ml-auto"
++            value={exam} onChange={e => { setPage(0); setExam(e.target.value); }}>
++            <option value="">All exams</option>
++            {exams.map(e => <option key={e} value={e}>{e}</option>)}
++          </select>
+           {students && (
+             <span className="shrink-0 text-xs text-foreground/50">
+               {filtered.length} of {students.length} students
+@@ -1580,7 +1281,7 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+                   </tr>
+                 </thead>
+                 <tbody>
+-                  {filtered.map((s) => (
++                  {rows.map((s) => (
+                     <tr key={s.uid} className="clay-inset transition-colors duration-200 hover:bg-foreground/5">
+                       <td className="max-w-[220px] rounded-l-2xl px-3 py-3">
+                         <p className="truncate font-medium text-foreground">{s.fullName || "—"}</p>
+@@ -1605,7 +1306,7 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+             </div>
+ 
+             <ul className="space-y-2 sm:hidden">
+-              {filtered.map((s) => (
++              {rows.map((s) => (
+                 <li key={s.uid} className="clay-inset px-4 py-3">
+                   <p className="truncate text-sm font-semibold text-foreground">{s.fullName || "—"}</p>
+                   <p className="truncate text-xs text-foreground/50">{s.email}</p>
+@@ -1623,6 +1324,11 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
+                 </li>
+               ))}
+             </ul>
++            {filtered.length > pageSize && <nav aria-label="Student pages" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
++              <button className="admin-control" disabled={!page} onClick={() => { setPage(page - 1); window.scrollTo(0, 0); }}>Previous</button>
++              <span aria-live="polite">Page {page + 1} of {Math.ceil(filtered.length / pageSize)}</span>
++              <button className="admin-control" disabled={(page + 1) * pageSize >= filtered.length} onClick={() => { setPage(page + 1); window.scrollTo(0, 0); }}>Next</button>
++            </nav>}
+           </>
+         )}
+       </div>
+@@ -3025,45 +2731,6 @@ type CallbackRequest = {
+ 
+ type SourceFilter = "all" | "platform" | "bundle" | "mentorship";
+ type StatusFilter = "all" | "open" | "resolved";
+-type TicketTab = "students" | "mentors" | "promoters" | "callbacks";
+-
+-function TicketsModule({
+-  adminUser,
+-  initialTicketId,
+-}: {
+-  adminUser: { getIdToken: () => Promise<string> };
+-  initialTicketId?: string;
+-}) {
+-  const [tab, setTab] = useState<TicketTab>("students");
+-
+-  return (
+-    <div>
+-      <ModuleHeader title="Support Tickets" subtitle="Everything students, mentors, and promoters have raised, plus callback requests." />
+-
+-      <div className="mb-5 flex flex-wrap gap-2">
+-        <FilterChip active={tab === "students"} onClick={() => setTab("students")}>
+-          Student Tickets
+-        </FilterChip>
+-        <FilterChip active={tab === "mentors"} onClick={() => setTab("mentors")}>
+-          Mentor Tickets
+-        </FilterChip>
+-        <FilterChip active={tab === "promoters"} onClick={() => setTab("promoters")}>
+-          Promoter Tickets
+-        </FilterChip>
+-        <FilterChip active={tab === "callbacks"} onClick={() => setTab("callbacks")}>
+-          Call Back Requests
+-        </FilterChip>
+-      </div>
+-
+-      {tab === "students" && <StudentTicketsPanel adminUser={adminUser} initialTicketId={initialTicketId} />}
+-      {tab === "mentors" && <MentorTicketsPanel adminUser={adminUser} />}
+-      {tab === "promoters" && <PromoterTicketsPanel adminUser={adminUser} />}
+-      {tab === "callbacks" && <CallbackRequestsPanel adminUser={adminUser} />}
+-    </div>
+-  );
+-}
+-
+-// ─── A) Student tickets (unchanged behavior, just extracted into its own panel) ──
+ function StudentTicketsPanel({
+   adminUser,
+   initialTicketId,
+@@ -4008,30 +3675,35 @@ function ConfirmDeleteDialog({
+ }) {
+   const [typed, setTyped] = useState("");
+   const [deleting, setDeleting] = useState(false);
+-  const matches = typed.trim() === label.trim();
++  const [error, setError] = useState("");
++  const matches = typed.trim().length > 0 && typed.trim() === label.trim();
+ 
+   async function handleConfirm() {
+-    if (!matches) return;
++    if (!matches || deleting) return;
+     setDeleting(true);
++    setError("");
+     try {
+       await onConfirm();
++    } catch {
++      setError("Couldn’t confirm deletion. Close this dialog and refresh the list before trying again.");
++      setTyped("");
+     } finally {
+       setDeleting(false);
+     }
+   }
+ 
+   return (
+-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onCancel}>
+-      <div className="clay w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
++    <AlertDialog open onOpenChange={open => { if (!open && !deleting) onCancel(); }}>
++      <AlertDialogContent className="max-h-[90dvh] w-[92vw] max-w-md overflow-y-auto rounded-2xl bg-white p-6 [overflow-wrap:anywhere]">
+         <div className="mb-4 flex items-center gap-2">
+           <div className="clay-inset grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[var(--coral-soft)]/40">
+             <AlertCircle className="h-5 w-5 text-foreground/70" />
+           </div>
+           <div>
+-            <h3 className="font-display text-base font-bold text-foreground">
++            <AlertDialogTitle className="font-display text-base font-bold text-foreground">
+               Delete this {kind === "bundle" ? "bundle" : "test series"}?
+-            </h3>
+-            <p className="text-xs text-foreground/50">This action is permanent and cannot be undone.</p>
++            </AlertDialogTitle>
++            <AlertDialogDescription className="text-sm text-slate-600">This action is permanent and cannot be undone.</AlertDialogDescription>
+           </div>
+         </div>
+ 
+@@ -4039,30 +3711,27 @@ function ConfirmDeleteDialog({
+           Type <strong className="text-foreground">{label}</strong> below to confirm.
+         </p>
+         <input
+-          autoFocus
++          aria-label="Type the item name to confirm"
++          disabled={deleting || !!error}
+           value={typed}
+           onChange={(e) => setTyped(e.target.value)}
+           placeholder={label}
+           className="clay-inset w-full rounded-2xl px-4 py-2.5 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none"
+         />
+ 
+-        <div className="mt-5 flex gap-2">
++        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
++        <div className="flex flex-wrap justify-end gap-2">
++          <AlertDialogCancel className="mt-0 min-h-11" disabled={deleting}>Cancel</AlertDialogCancel>
+           <button
+             onClick={handleConfirm}
+-            disabled={!matches || deleting}
++            disabled={!matches || deleting || !!error}
+             className="clay-btn inline-flex items-center gap-1.5 rounded-full bg-destructive! px-5 py-2.5 text-sm font-semibold text-white! transition-transform duration-200 disabled:cursor-not-allowed disabled:opacity-50"
+           >
+             {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+             Delete permanently
+           </button>
+-          <button
+-            onClick={onCancel}
+-            className="clay-btn-ghost rounded-full px-5 py-2.5 text-sm font-semibold"
+-          >
+-            Cancel
+-          </button>
+         </div>
+-      </div>
+-    </div>
++      </AlertDialogContent>
++    </AlertDialog>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/src/server-functions/admin.ts b/src/server-functions/admin.ts
+index ffd2de773a9a2d7979fe95df0d96347354e461b4..9a2321e763fa7ba7a4be129849b7dc67257c0ea8 100644
+--- a/src/server-functions/admin.ts
++++ b/src/server-functions/admin.ts
+@@ -1,3 +1,4 @@
++import { salesWindow, fillDays, type SalesDay } from "@/lib/admin-period";
+ import { createServerFn } from "@tanstack/react-start";
+ import { isTeamEmail, logAdminAction, teamDomain } from "@/lib/team-core";
+ import { sendMail, sendMailBatch } from "@/lib/mailer";
+@@ -1343,102 +1344,92 @@ export const respondToMentorTicket = createServerFn({ method: "POST" })
+     if (result.matchedCount === 0) throw new Error("Ticket not found.");
+     return { ok: true };
+   });
++export const getAdminWorkload = createServerFn({ method: "POST" })
++  .validator((data: { token: string }) => data)
++  .handler(async ({ data }) => {
++    await requireAdmin(data.token);
++    const db = await getDb();
++    // Match the status conventions of each queue. One unavailable collection
++    // must not make other queues look empty.
++    const count = (collection: string, status: unknown) =>
++      db.collection(collection).countDocuments({ status }).catch(() => null);
++    const [tickets, mentorTickets, promoterTickets, callbacks, reports, applications] = await Promise.all([
++      count("supportTickets", { $ne: "resolved" }),
++      count("mentorSupportTickets", { $ne: "Resolved" }),
++      count("promoterSupportTickets", { $ne: "resolved" }),
++      count("callbackRequests", { $in: ["pending", null] }),
++      count("questionReports", "open"),
++      count("creatorApplications", { $in: ["pending", null] }),
++    ]);
++    return { tickets, mentorTickets, promoterTickets, callbacks, reports, applications };
++  });
++
+ export const getAdminAnalytics = createServerFn({ method: "POST" })
+   .validator((data: { token: string }) => data)
+   .handler(async ({ data }) => {
+     await requireAdmin(data.token);
+     const { ObjectId } = await import("mongodb");
+     const db = await getDb();
+-
+-    const startOfMonth = new Date();
+-    startOfMonth.setDate(1);
+-    startOfMonth.setHours(0, 0, 0, 0);
+-
+-    const sumOf = async (match: Record<string, unknown>) => {
+-      const r = await db
+-        .collection("purchases")
+-        .aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: "$amount" }, n: { $sum: 1 } } }])
+-        .toArray();
+-      return { total: (r[0]?.total as number) ?? 0, n: (r[0]?.n as number) ?? 0 };
+-    };
+-
+-    const [totalStudents, allTime, monthly, recent, topAgg, mockTestsTaken, landingDemoCount, simulatorLiveCount] = await Promise.all([
++    const now = new Date();
++    const { monthStart, start, days } = salesWindow(now);
++    const purchases = db.collection("purchases");
++    const [totalStudents, totals, daily, recent, mockTestsTaken, landingDemoCount, simulatorLiveCount] = await Promise.all([
+       db.collection("profiles").estimatedDocumentCount(),
+-      sumOf({}),
+-      sumOf({ purchasedAt: { $gte: startOfMonth } }),
+-      db.collection("purchases").find({}).sort({ purchasedAt: -1 }).limit(8).toArray(),
+-      db
+-        .collection("purchases")
+-        .aggregate([
+-          { $match: { itemType: "bundle" } },
+-          { $group: { _id: "$itemId", revenue: { $sum: "$amount" }, count: { $sum: 1 } } },
+-          { $sort: { revenue: -1 } },
+-          { $limit: 5 },
+-        ])
+-        .toArray(),
++      purchases.aggregate([
++        { $group: {
++          _id: null, total: { $sum: "$amount" }, n: { $sum: 1 },
++          monthly: { $sum: { $cond: [{ $gte: ["$purchasedAt", monthStart] }, "$amount", 0] } },
++        } },
++      ]).toArray(),
++      purchases.aggregate<SalesDay>([
++        { $match: { purchasedAt: { $gte: start, $lte: now } } },
++        { $group: {
++          _id: { $dateToString: { format: "%Y-%m-%d", date: "$purchasedAt", timezone: "Asia/Kolkata" } },
++          gross: { $sum: "$amount" }, purchases: { $sum: 1 },
++        } },
++        { $project: { _id: 0, date: "$_id", gross: 1, purchases: 1 } },
++      ]).toArray(),
++      purchases.find({}, { projection: { uid: 1, itemId: 1, itemType: 1, amount: 1, purchasedAt: 1 } })
++        .sort({ purchasedAt: -1 }).limit(5).toArray(),
+       db.collection("testAttempts").estimatedDocumentCount(),
+-      // The two free, no-signup-required CBT demos (landing page + /simulator/live).
+-      // Anonymous, so this is a site-wide count only.
+       db.collection("landingDemoAttempts").estimatedDocumentCount(),
+       db.collection("simulatorLiveAttempts").estimatedDocumentCount(),
+     ]);
+-    const demoTestsTaken = landingDemoCount + simulatorLiveCount;
+-    const totalRevenue = allTime.total;
+-    const monthlyRevenue = monthly.total;
+-
+-    const recentBundleIds = recent.filter((p) => p.itemType === "bundle").map((p) => new ObjectId(p.itemId as string));
+-    const recentMentorshipIds = recent
+-      .filter((p) => p.itemType === "mentorship")
+-      .map((p) => new ObjectId(p.itemId as string));
++    const items = (type: string) => recent
++      .filter(p => p.itemType === type && /^[a-f0-9]{24}$/i.test(String(p.itemId)))
++      .map(p => new ObjectId(String(p.itemId)));
++    const recentBundleIds = items("bundle");
++    const recentMentorshipIds = items("mentorship");
++    const recentTestIds = items("mentorTest");
+     const recentUids = Array.from(new Set(recent.map((p) => p.uid as string)));
+ 
+-    const [recentBundles, recentMentorship, recentProfiles] = await Promise.all([
+-      recentBundleIds.length ? db.collection("bundles").find({ _id: { $in: recentBundleIds } }).toArray() : [],
+-      recentMentorshipIds.length
+-        ? db.collection("mentorshipBatches").find({ _id: { $in: recentMentorshipIds } }).toArray()
+-        : [],
+-      recentUids.length
+-        ? db.collection("profiles").find({ uid: { $in: recentUids } }, { projection: { uid: 1, fullName: 1 } }).toArray()
+-        : [],
++    const [bundles, batches, tests, profiles] = await Promise.all([
++      db.collection("bundles").find({ _id: { $in: recentBundleIds } }, { projection: { title: 1 } }).toArray(),
++      db.collection("mentorshipBatches").find({ _id: { $in: recentMentorshipIds } }, { projection: { name: 1 } }).toArray(),
++      db.collection("testCores").find({ _id: { $in: recentTestIds } }, { projection: { name: 1 } }).toArray(),
++      db.collection("profiles").find({ uid: { $in: recentUids } }, { projection: { uid: 1, fullName: 1 } }).toArray(),
+     ]);
+-    const bundleById = new Map(recentBundles.map((b) => [String(b._id), b]));
+-    const mentorshipById = new Map(recentMentorship.map((b) => [String(b._id), b]));
+-    const nameByUid = new Map(recentProfiles.map((p) => [p.uid as string, p.fullName as string]));
+-
+-    const recentPurchases = recent.map((p) => {
+-      const item = p.itemType === "bundle" ? bundleById.get(p.itemId as string) : mentorshipById.get(p.itemId as string);
++    const recentPurchases = recent.map(p => {
++      const list = p.itemType === "bundle" ? bundles : p.itemType === "mentorTest" ? tests : batches;
++      const item = list.find(row => String(row._id) === String(p.itemId));
+       return {
+-        studentName: nameByUid.get(p.uid as string) ?? "Student",
+-        itemTitle: item ? ((p.itemType === "bundle" ? item.title : item.name) as string) : "Deleted item",
+-        itemType: p.itemType as "bundle" | "mentorship",
+-        amount: p.amount as number,
++        id: String(p._id),
++        studentName: String(profiles.find(row => row.uid === p.uid)?.fullName || "Student"),
++        itemTitle: String(item?.title || item?.name || "Unavailable item"),
++        amount: Number(p.amount ?? 0),
+         purchasedAt: p.purchasedAt instanceof Date ? p.purchasedAt.toISOString() : null,
+       };
+     });
+-
+-    // Top bundles by revenue — which content actually earns.
+-    const revenueByBundle = new Map<string, number>(topAgg.map((t) => [String(t._id), t.revenue as number]));
+-    const countByBundle = new Map<string, number>(topAgg.map((t) => [String(t._id), t.count as number]));
+-    const topBundleIds = topAgg.map((t) => String(t._id)).filter((id) => /^[a-f0-9]{24}$/i.test(id));
+-    const topBundleDocs = topBundleIds.length
+-      ? await db.collection("bundles").find({ _id: { $in: topBundleIds.map((id) => new ObjectId(id)) } }).toArray()
+-      : [];
+-    const topBundleTitleById = new Map(topBundleDocs.map((b) => [String(b._id), b.title as string]));
+-    const topBundles = topBundleIds.map((id) => ({
+-      title: topBundleTitleById.get(id) ?? "Bundle",
+-      revenue: revenueByBundle.get(id) ?? 0,
+-      purchaseCount: countByBundle.get(id) ?? 0,
+-    }));
+-
+     return {
+       totalStudents,
+-      totalRevenue,
+-      monthlyRevenue,
+-      totalPurchases: allTime.n,
++      totalRevenue: Number(totals[0]?.total ?? 0),
++      monthlyRevenue: Number(totals[0]?.monthly ?? 0),
++      totalPurchases: Number(totals[0]?.n ?? 0),
+       mockTestsTaken,
+-      demoTestsTaken,
++      demoTestsTaken: landingDemoCount + simulatorLiveCount,
+       recentPurchases,
+-      topBundles,
++      series: fillDays(days, daily),
++      asOf: now.toISOString(),
+     };
+   });
+ 
+diff --git a/src/server-functions/question-reports.ts b/src/server-functions/question-reports.ts
+index de108575665a687041fc72ae1c56b1bece412c7d..8ab4fbcb2c6815fb471480bd1f371678a4fef07f 100644
+--- a/src/server-functions/question-reports.ts
++++ b/src/server-functions/question-reports.ts
+@@ -81,12 +81,14 @@ export const listQuestionReports = createServerFn({ method: "POST" })
+     const db = await getDb();
+     const { ObjectId } = await import("mongodb");
+ 
+-    const rows = await db.collection("questionReports").find({}).sort({ createdAt: -1 }).limit(1000).toArray();
+-    const openTotal = rows.filter((r) => r.status === "open").length;
++    const reports = db.collection("questionReports");
+     const wanted = data.status ?? "open";
+-    const shown = wanted === "all" ? rows : rows.filter((r) => r.status === wanted);
++    const [shown, openTotal] = await Promise.all([
++      reports.find(wanted === "all" ? {} : { status: wanted }).sort({ createdAt: -1 }).limit(1000).toArray(),
++      reports.countDocuments({ status: "open" }),
++    ]);
+ 
+-    const byQ = new Map<string, typeof rows>();
++    const byQ = new Map<string, typeof shown>();
+     for (const r of shown) (byQ.get(r.questionId as string) ?? byQ.set(r.questionId as string, []).get(r.questionId as string)!).push(r);
+ 
+     const ids = [...byQ.keys()].filter((id) => OID.test(id));
+diff --git a/tests/admin-dashboard.test.ts b/tests/admin-dashboard.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..61322eba390ac4adbaf50d6864f6ab7e988a3000
+--- /dev/null
++++ b/tests/admin-dashboard.test.ts
+@@ -0,0 +1,61 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { readFileSync } from "node:fs";
++import { readAdminSearch, sectionFor, sections, tools } from "../src/lib/admin-sections.ts";
++import { salesWindow, fillDays } from "../src/lib/admin-period.ts";
++
++test("legacy dashboard URLs resolve to exactly one tool, including maintenance", () => {
++  const old =
++    "overview bundles bundleManage testCore questions neetAnalytics sellTests pro inspector students outreach growth growthOps analytics leaderboard team applications mentors promoters blogs resources jeeResources interns reports internTrials dangerZone tickets".split(
++      " ",
++    );
++  assert.equal(new Set(tools.map((t) => t.key)).size, tools.length);
++  for (const tab of old) assert.equal(readAdminSearch({ tab }).tab, tab);
++  assert.equal(sections.filter((s) => s.name !== "Maintenance").length, 8);
++  assert.equal(sectionFor("ncert").name, "Question bank");
++  assert.equal(sectionFor("revenue").name, "Sales");
++  assert.deepEqual(
++    sectionFor("dangerZone").tools.map((t) => t.key),
++    ["dangerZone"],
++  );
++});
++
++test("unknown tabs fall back safely and ticket deep links stay in the student queue", () => {
++  for (const tab of ["__proto__", "toString", "refunds", 123, ["students"]]) {
++    assert.equal(readAdminSearch({ tab }).tab, undefined);
++  }
++  const ticket = { tab: "tickets", ticketId: "ticket-123" };
++  assert.deepEqual(readAdminSearch(ticket), ticket);
++  assert.deepEqual(readAdminSearch({ ticketId: ticket.ticketId }), ticket);
++  assert.equal(readAdminSearch({ ...ticket, tab: "students" }).ticketId, undefined);
++});
++
++test("each searchable tool is connected to a module", () => {
++  const source = readFileSync(new URL("../src/routes/admin.dashboard.tsx", import.meta.url), "utf8");
++  const router = source.slice(
++    source.indexOf("function ModuleRouter("),
++    source.indexOf("function ModuleHeader("),
++  );
++  const cases = Array.from(router.matchAll(/case "([^"]+)":/g), (match) => match[1]);
++  assert.deepEqual(cases.sort(), tools.map((t) => t.key).sort());
++});
++
++test("reporting uses IST at month and year boundaries", () => {
++  const before = salesWindow(new Date("2026-12-31T18:29:59.999Z"));
++  const after = salesWindow(new Date("2026-12-31T18:30:00.000Z"));
++  assert.equal(before.days.at(-1), "2026-12-31");
++  assert.equal(after.days.at(-1), "2027-01-01");
++  assert.equal(after.monthStart.toISOString(), "2026-12-31T18:30:00.000Z");
++  assert.equal(after.start.toISOString(), "2026-12-02T18:30:00.000Z");
++  assert.equal(new Set(after.days).size, 30);
++  const march = salesWindow(new Date("2024-03-31T15:00:00Z"));
++  assert.equal(march.days[0], "2024-03-02");
++  assert.equal(march.monthStart.toISOString(), "2024-02-29T18:30:00.000Z");
++});
++
++test("charts fill missing dates and preserve zero-priced purchases", () => {
++  const days = ["2026-12-21", "2026-12-22", "2026-12-23"];
++  const paid = { date: days[2], purchases: 2, gross: 558 };
++  const free = { date: days[0], purchases: 1, gross: 0 };
++  assert.deepEqual(fillDays(days, [paid, free]), [free, { date: days[1], purchases: 0, gross: 0 }, paid]);
++});

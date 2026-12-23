@@ -1,3 +1,4 @@
+import { afterPreview, rememberPreview, previewIds, reviewIds, sessionRows } from "@/lib/practice-flow";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconLoader2 as Loader2 } from "@tabler/icons-react";
 import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Flag, Flame, Lightbulb, SlidersHorizontal } from "lucide-react";
@@ -17,6 +18,8 @@ import { track, trackOnce } from "@/lib/analytics";
 import { answeredProps, completedProps, isMistakeRevision, practiceModeFor, practiceProps, type PracticeContext } from "@/lib/practice-events";
 
 type Props = {
+  authReturn?: string;
+  resumePreview?: boolean;
   /** Chapter practice (browse mode). Omit when `weakAttemptId` is set. */
   subject?: string;
   chapter?: string;
@@ -51,10 +54,14 @@ const EMPTY_SESSION: Record<SessionKind, string> = {
 };
 const SCROLL_ROW = "-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
-export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, exam, guest = false, limit, startFresh = false, source, onExit }: Props) {
+export function PyqPractice({ authReturn, resumePreview, subject, chapter, topic, weakAttemptId, session, exam, guest = false, limit, startFresh = false, source, onExit }: Props) {
   const { user: authUser } = useAuth();
   // A guest never uses the signed-in endpoints, even if auth finishes loading mid-session.
   const user = guest ? null : authUser;
+  const scope = JSON.stringify([exam ?? "neet", subject, chapter, topic]);
+  const [retry, setRetry] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
+  const [handoff, setHandoff] = useState("");
   const [gated, setGated] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty | "All">("All");
   const [year, setYear] = useState("All");
@@ -80,6 +87,7 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
   const [picked, setPicked] = useState<Record<string, OptionKey | undefined>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [results, setResults] = useState<Record<string, Local>>({});
+  const reviewed = useRef(new Map<string, PyqQuestion>());
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -129,6 +137,13 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
           res = await listGuestPyqQuestions({ data: { subject: subject!, chapter: chapter!, topic, exam } });
         }
         if (cancelled) return;
+        if (resumePreview && !session && !weakAttemptId) {
+          const remaining = afterPreview(res.questions, previewIds(scope));
+          setHandoff(remaining.length < res.questions.length
+            ? "Welcome back. We skipped the questions you previewed."
+            : "You’re back in your chapter. Answers count from here.");
+          res = { ...res, questions: remaining };
+        }
         setList(res);
         const sessionKey = [mode, subject, chapter, topic, weakAttemptId, session, guest ? "g" : "u"].join("|");
         if (res.questions.length > 0 && startedFor.current !== sessionKey) {
@@ -141,14 +156,14 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
         // filter panel shouldn't change shape while the student is using it.
         setYears((prev) => [...new Set([...prev, ...res.years])].sort((a, b) => b.localeCompare(a)));
         setIdx(0);
-      } catch (e) {
-        if (!cancelled) setLoadError(e instanceof Error ? e.message : "Could not load questions.");
+      } catch {
+        if (!cancelled) setLoadError("We couldn’t load these questions. Check your connection and try again.");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [user, guest, subject, chapter, topic, weakAttemptId, session, exam, difficulty]);
+  }, [user, guest, subject, chapter, topic, weakAttemptId, session, exam, difficulty, retry, scope, resumePreview]);
 
   // "Not attempted yet" with nothing left to attempt: show the whole list instead of an empty screen.
   useEffect(() => {
@@ -164,9 +179,7 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
   const filtered = useMemo(() => {
     let qs = list?.questions ?? [];
     if (year !== "All") qs = qs.filter((x) => x.source.year === year);
-    if (statusF === "unsolved") qs = qs.filter((x) => x.status !== "correct");
-    else if (statusF === "wrong") qs = qs.filter((x) => x.status === "wrong");
-    else if (statusF === "new") qs = qs.filter((x) => x.status === "new" || x.status === "revealed"); // a peeked-at solution isn't an attempt
+    qs = sessionRows(qs, statusF);
     if (listMode) {
       const yr = (x: PyqQuestion) => Number(x.source.year) || 0;
       qs = [...qs].sort((a, b) => (newestFirst ? yr(b) - yr(a) : yr(a) - yr(b)));
@@ -175,10 +188,11 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
   }, [list, year, statusF, limit, listMode, newestFirst]);
   // What the solve screen steps through: the frozen queue when opened from the list, otherwise the filtered list.
   const questions = useMemo(() => {
+    if (reviewing) return Array.from(reviewed.current.values());
     if (!queue || !list) return filtered;
     const byId = new Map(list.questions.map((x) => [x.id, x]));
     return queue.map((id) => byId.get(id)).filter((x): x is PyqQuestion => Boolean(x));
-  }, [queue, list, filtered]);
+  }, [queue, list, filtered, reviewing]);
   const q: PyqQuestion | undefined = questions[idx];
   const result = q ? results[q.id] : undefined;
   const activeFilters = (difficulty !== "All" ? 1 : 0) + (year !== "All" ? 1 : 0) + (statusF !== defaultStatus ? 1 : 0);
@@ -203,7 +217,9 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
       } else {
         res = await checkGuestPyqAnswer({ data: { questionId: q.id, answer } });
         bumpGuestPyqCount();
+        rememberPreview(scope, [...Object.keys(results), q.id]);
       }
+      if (res.revealed || !res.isCorrect) reviewed.current.set(q.id, q);
       setResults((r) => ({ ...r, [q.id]: { ...res, chosenOption: answer?.option, chosenValue: answer?.value } }));
       // Only a real answer is an answer; peeking at the solution (answer === null) isn't sent. Never the chosen option/number.
       if (answer !== null) {
@@ -212,12 +228,13 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
         if (mode === "daily" && user) trackOnce(`daily:${user.uid}`, "daily_question_completed", { ...practiceProps(ctxFor(q)), is_correct: res.isCorrect }, "day");
       }
       if (res.streak) setStreakNow(res.streak.current);
-      // Keep the status chip in sync without refetching the list.
-      setList((l) =>
+      // In direct sessions the status chip reads results. Updating the filtered
+      // source here would advance past the solution before Next was pressed.
+      if (listMode) setList((l) =>
         l ? { ...l, questions: l.questions.map((x) => (x.id === q.id ? { ...x, status: res.status as PyqStatus } : x)) } : l,
       );
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+    } catch {
+      setActionError("We couldn’t confirm your answer. Your entry is still here. Please try again.");
     } finally {
       inflight.current = false;
       setBusy(false);
@@ -250,6 +267,13 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
 
   const atEnd = idx >= questions.length - 1;
   function next() {
+    if (busy) return;
+    window.scrollTo({ top: 0 });
+    if (reviewing && atEnd) {
+      setReviewing(false);
+      setFinished(true);
+      return;
+    }
     // Guests hit the sign-up prompt at the end of their free slice, or once their free questions are used up.
     if (guest && (atEnd || getGuestPyqCount() >= GUEST_PYQ_LIMIT)) {
       setGated(true);
@@ -288,6 +312,7 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
     const all = Object.values(results);
     return (
       <GuestGate
+        redirect={authReturn}
         answered={all.filter((r) => !r.revealed).length}
         correct={all.filter((r) => !r.revealed && r.isCorrect).length}
         onBack={onExit}
@@ -303,7 +328,14 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
       wrong: all.filter((r) => !r.revealed && !r.isCorrect).length,
       peeked: all.filter((r) => r.revealed).length,
     };
-    return <SessionSummary title={heading} stats={stats} streak={streakNow} weakAttemptId={weakAttemptId} showQuickMock={!revising && !guest} onDone={onExit} />;
+    return <SessionSummary exam={exam ?? list?.questions[0]?.source.exam?.match(/jee|neet/i)?.[0].toLowerCase()} title={heading ?? "Practice"} reviewCount={reviewIds(results).length}
+      onReview={() => {
+        setShowFilters(false);
+        setIdx(0);
+        setReviewing(true);
+        setFinished(false);
+        window.scrollTo({ top: 0 });
+      }} stats={stats} streak={streakNow} weakAttemptId={weakAttemptId} showQuickMock={!revising && !guest} onDone={onExit} />;
   }
 
   function openFromList(i: number) {
@@ -314,6 +346,7 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
     if (typeof window !== "undefined") window.scrollTo({ top: 0 });
   }
   function backFromSolve() {
+    if (reviewing) { setReviewing(false); setFinished(true); window.scrollTo({ top: 0 }); return; }
     if (!listMode) return onExit();
     setQueue(null);
     setView("list");
@@ -360,26 +393,26 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
       <div className="mb-3 flex items-center gap-2">
         <button
           onClick={backFromSolve}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-foreground/60 hover:bg-foreground/5 hover:text-foreground"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-foreground/60 hover:bg-foreground/5 hover:text-foreground"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden />
-          {listMode ? "All questions" : "Back"}
+          {reviewing ? "Results" : listMode ? "All questions" : "Back"}
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold text-foreground">{heading}</p>
-          <p className="truncate text-[11px] text-foreground/50">{subheading}</p>
+          <p className="truncate text-[13px] text-foreground/70">{subheading}</p>
         </div>
-        <button
+        {!reviewing && !guest && <button
           onClick={() => setShowFilters((v) => !v)}
           aria-expanded={showFilters}
           className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold",
+            "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold",
             activeFilters > 0 ? "clay-btn text-white" : "clay-chip text-foreground/70",
           )}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
           Filters{activeFilters > 0 && ` (${activeFilters})`}
-        </button>
+        </button>}
       </div>
 
       {showFilters && (
@@ -416,13 +449,19 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
         </div>
       ) : loadError ? (
         <div className="clay p-6 text-center text-sm text-foreground/70">
-          <p>{loadError}</p>
-          <button onClick={onExit} className="mt-3 text-xs font-bold text-[var(--sky-deep)]">
+          <p role="alert">{loadError}</p>
+          <button className="clay-btn mx-auto mt-4 block min-h-11 rounded-full px-6 font-bold text-white" onClick={() => setRetry(n => n + 1)}>Try again</button>
+          <button onClick={onExit} className="mt-3 min-h-11 text-sm font-bold text-[var(--sky-deep)]">
             Go back
           </button>
         </div>
       ) : !q ? (
-        session && activeFilters === 0 ? (
+        !session && !weakAttemptId && activeFilters === 0 ? (
+          <div className="clay p-8 text-center">
+            <p>No questions are available here yet.</p>
+            <button onClick={onExit} className="mt-3 min-h-11 font-bold text-primary">Choose another chapter</button>
+          </div>
+        ) : session && activeFilters === 0 ? (
           <div className="clay p-8 text-center">
             <p className="text-sm font-semibold text-foreground/80">{EMPTY_SESSION[session]}</p>
             <button onClick={onExit} className="clay-btn mt-4 rounded-full px-5 py-2.5 text-sm font-bold text-white">
@@ -453,12 +492,15 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
         )
       ) : (
         <>
+          {handoff && idx === 0 && !reviewing && !result && (
+            <p role="status" className="mb-3 rounded-xl bg-primary/5 p-3 text-sm font-semibold text-primary">{handoff}</p>
+          )}
           {/* Progress */}
           <div className="mb-3">
-            <div className="mb-1.5 flex items-center justify-between text-xs text-foreground/50">
+            <div className="mb-1.5 flex items-center justify-between text-xs text-foreground/70">
               <span className="font-semibold text-foreground/70">
-                Question {idx + 1} of {questions.length}
-                {list && list.total > questions.length && ` (first ${questions.length} of ${list.total})`}
+                {reviewing ? "Review" : "Question"} {idx + 1} of {questions.length}
+                {!reviewing && list && list.total > questions.length && ` · ${list.total} in set`}
               </span>
               <StatusPill status={result ? (result.isCorrect ? "correct" : result.revealed ? "revealed" : "wrong") : q.status} />
             </div>
@@ -469,9 +511,9 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
               />
             </div>
             {guest && (
-              <p className="mt-1.5 text-[11px] text-foreground/50">
+              <p className="mt-1.5 text-[13px] text-foreground/70">
                 Free preview: {GUEST_PYQ_LIMIT} questions without logging in.{" "}
-                <Link to="/auth" search={{ tab: "signup" }} className="font-bold text-[var(--sky-deep)] underline-offset-2 hover:underline">
+                <Link to="/auth" search={{ tab: "signup", redirect: authReturn }} className="font-bold text-[var(--sky-deep)] underline-offset-2 hover:underline">
                   Sign up free
                 </Link>{" "}
                 to practise the full chapter.
@@ -482,32 +524,32 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
           <article key={q.id} className="clay p-4 animate-in fade-in slide-in-from-right-2 duration-200 motion-reduce:animate-none sm:p-6">
             {/* Where this question came from — e.g. "JEE MAINS 2022 29 JUNE SHIFT 2" */}
             <div className="flex items-start justify-between gap-2">
-              <p className="inline-flex max-w-full rounded-full bg-[var(--sky-soft)] px-3 py-1 text-[11px] font-bold uppercase leading-snug tracking-wide text-foreground">
+              <p className="inline-flex max-w-full rounded-full bg-[var(--sky-soft)] px-3 py-1 text-[13px] font-bold uppercase leading-snug tracking-wide text-foreground">
                 <span className="truncate">{q.source.label}</span>
               </p>
               <div className="flex shrink-0 items-center gap-0.5">
-                <button
+                {!guest && <button
                   onClick={() => void toggleBookmark()}
                   aria-pressed={q.bookmarked}
                   aria-label={q.bookmarked ? "Remove bookmark" : "Bookmark this question"}
-                  className="grid h-9 w-9 place-items-center rounded-full text-foreground/50 hover:bg-foreground/5"
+                  className="grid h-11 w-11 place-items-center rounded-full text-foreground/70 hover:bg-foreground/5"
                 >
                   <Bookmark className={cn("h-4 w-4", q.bookmarked && "fill-[var(--sky-deep)] text-[var(--sky-deep)]")} aria-hidden />
-                </button>
+                </button>}
                 {!guest && (
                   <button
                     onClick={() => setReporting(true)}
                     aria-label="Report this question"
-                    className="grid h-9 w-9 place-items-center rounded-full text-foreground/50 hover:bg-foreground/5"
+                    className="grid h-11 w-11 place-items-center rounded-full text-foreground/70 hover:bg-foreground/5"
                   >
                     <Flag className="h-4 w-4" aria-hidden />
                   </button>
                 )}
               </div>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-foreground/50">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-foreground/70">
               <DifficultyTag d={q.difficulty} />
-              {weakAttemptId ? <span>· {q.chapter}</span> : !topic && q.topic !== "General" && <span>· {q.topic}</span>}
+              {weakAttemptId ? <span>· {q.chapter}</span> : !topic && q.topic && q.topic !== "General" && <span>· {q.topic}</span>}
               <span>· {q.type === "mcq" ? "+4 / −1" : "+4 / 0"}</span>
             </div>
 
@@ -553,8 +595,8 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
                       </span>
                       <div className="min-w-0 flex-1">
                         <SmartContent value={q.options?.[opt] ?? ""} className="text-foreground" />
-                        {isCorrect && <p className="mt-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Correct answer</p>}
-                        {isWrongChoice && <p className="mt-1 text-[11px] font-bold text-destructive">Your answer</p>}
+                        {isCorrect && <p className="mt-1 text-[13px] font-bold text-emerald-700 dark:text-emerald-300">Correct answer</p>}
+                        {isWrongChoice && <p className="mt-1 text-[13px] font-bold text-destructive">Your answer</p>}
                       </div>
                     </button>
                   );
@@ -639,19 +681,19 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
               <button
                 onClick={() => void send(null)}
                 disabled={busy}
-                className="mt-4 text-xs font-semibold text-foreground/50 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
+                className="mt-4 min-h-11 text-sm font-semibold text-foreground/70 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
               >
-                I give up — show the solution
+                Show solution without answering
               </button>
             )}
-            {actionError && <p className="mt-3 text-xs font-semibold text-destructive">{actionError}</p>}
+            {actionError && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">{actionError}</p>}
           </article>
 
           {/* Thumb-reach controls */}
-          <div className="sticky bottom-3 z-10 mt-4 flex items-center gap-2 rounded-full bg-background/80 p-1.5 shadow-lg ring-1 ring-border backdrop-blur">
+          <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mt-4 flex items-center gap-2 rounded-full bg-background/80 p-1.5 shadow-lg ring-1 ring-border backdrop-blur">
             <button
-              onClick={() => setIdx((i) => Math.max(0, i - 1))}
-              disabled={idx === 0}
+              onClick={() => { setIdx((i) => Math.max(0, i - 1)); window.scrollTo({ top: 0 }); }}
+              disabled={busy || idx === 0}
               aria-label="Previous question"
               className="clay-chip grid h-11 w-11 shrink-0 place-items-center rounded-full text-foreground/70 disabled:opacity-40"
             >
@@ -659,7 +701,7 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
             </button>
             {result ? (
               <button onClick={next} className="clay-btn h-11 flex-1 rounded-full px-5 text-sm font-bold text-white">
-                {atEnd ? "Finish" : "Next question"}
+                {atEnd ? (reviewing ? "Back to results" : "Finish") : "Next question"}
               </button>
             ) : (
               <button
@@ -674,6 +716,7 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
             {!result && (
               <button
                 onClick={next}
+                disabled={busy}
                 aria-label={atEnd ? "Finish without answering" : "Skip question"}
                 className="clay-chip grid h-11 w-11 shrink-0 place-items-center rounded-full text-foreground/70"
               >
@@ -687,11 +730,11 @@ export function PyqPractice({ subject, chapter, topic, weakAttemptId, session, e
   );
 }
 
-function GuestGate({ answered, correct, onBack }: { answered: number; correct: number; onBack: () => void }) {
+function GuestGate({ answered, correct, onBack, redirect }: { redirect?: string; answered: number; correct: number; onBack: () => void }) {
   return (
     <div className="clay animate-in fade-in p-6 text-center duration-300 motion-reduce:animate-none sm:p-8" role="status">
       <p className="font-display text-xl font-bold text-foreground sm:text-2xl">
-        {answered > 0 ? "Nice start. Keep going with a free account." : "You've used your free questions."}
+        {answered > 0 ? "Nice start. Keep going with a free account." : "Continue with a free account."}
       </p>
       {answered > 0 && (
         <p className="mt-2 text-sm font-semibold text-foreground/70">
@@ -699,16 +742,16 @@ function GuestGate({ answered, correct, onBack }: { answered: number; correct: n
         </p>
       )}
       <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-foreground/60">
-        Create a free account to continue this chapter, practise every NEET PYQ with detailed solutions, and save your progress.
+        Continue this chapter with a free account. Your next answers will be saved. Preview answers stay out of your score.
       </p>
       <div className="mx-auto mt-6 flex max-w-xs flex-col gap-2.5">
-        <Link to="/auth" search={{ tab: "signup" }} className="clay-btn inline-flex h-12 items-center justify-center rounded-full px-5 text-sm font-bold text-white">
+        <Link to="/auth" search={{ tab: "signup", redirect }} className="clay-btn inline-flex h-12 items-center justify-center rounded-full px-5 text-sm font-bold text-white">
           Create free account
         </Link>
-        <Link to="/auth" search={{ tab: "signin" }} className="clay-chip inline-flex h-12 items-center justify-center rounded-full px-5 text-sm font-bold text-foreground/80">
+        <Link to="/auth" search={{ tab: "signin", redirect }} className="clay-chip inline-flex h-12 items-center justify-center rounded-full px-5 text-sm font-bold text-foreground/80">
           I already have an account
         </Link>
-        <button onClick={onBack} className="mt-1 text-xs font-semibold text-foreground/50 underline-offset-2 hover:text-foreground hover:underline">
+        <button onClick={onBack} className="mt-1 text-xs font-semibold text-foreground/70 underline-offset-2 hover:text-foreground hover:underline">
           Back to chapters
         </button>
       </div>
@@ -729,7 +772,7 @@ function Solution({ text }: { text: string }) {
           <Lightbulb className="h-3.5 w-3.5" aria-hidden />
           Solution
         </span>
-        <ChevronDown className={cn("h-4 w-4 text-foreground/50 transition-transform", open && "rotate-180")} aria-hidden />
+        <ChevronDown className={cn("h-4 w-4 text-foreground/70 transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
         <div className="mt-2 border-l-2 border-[var(--sky-deep)] pl-3">
@@ -748,7 +791,7 @@ function StatusPill({ status }: { status: PyqStatus }) {
     revealed: { label: "Solution viewed", cls: "bg-foreground/10 text-foreground/60" },
   };
   const m = map[status];
-  return <span className={cn("rounded-full px-2.5 py-0.5 text-[11px] font-bold", m.cls)}>{m.label}</span>;
+  return <span className={cn("rounded-full px-2.5 py-0.5 text-[13px] font-bold", m.cls)}>{m.label}</span>;
 }
 
 function DifficultyTag({ d }: { d: Difficulty }) {
@@ -759,7 +802,7 @@ function DifficultyTag({ d }: { d: Difficulty }) {
 function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground/50">{label}</p>
+      <p className="mb-1.5 text-[13px] font-semibold uppercase tracking-wide text-foreground/70">{label}</p>
       <div className={SCROLL_ROW}>{children}</div>
     </div>
   );
@@ -778,4 +821,4 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       {children}
     </button>
   );
-}
+}

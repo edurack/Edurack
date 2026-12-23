@@ -1,3 +1,4 @@
+import { salesWindow, fillDays, type SalesDay } from "@/lib/admin-period";
 import { createServerFn } from "@tanstack/react-start";
 import { isTeamEmail, logAdminAction, teamDomain } from "@/lib/team-core";
 import { sendMail, sendMailBatch } from "@/lib/mailer";
@@ -1343,102 +1344,92 @@ export const respondToMentorTicket = createServerFn({ method: "POST" })
     if (result.matchedCount === 0) throw new Error("Ticket not found.");
     return { ok: true };
   });
+export const getAdminWorkload = createServerFn({ method: "POST" })
+  .validator((data: { token: string }) => data)
+  .handler(async ({ data }) => {
+    await requireAdmin(data.token);
+    const db = await getDb();
+    // Match the status conventions of each queue. One unavailable collection
+    // must not make other queues look empty.
+    const count = (collection: string, status: unknown) =>
+      db.collection(collection).countDocuments({ status }).catch(() => null);
+    const [tickets, mentorTickets, promoterTickets, callbacks, reports, applications] = await Promise.all([
+      count("supportTickets", { $ne: "resolved" }),
+      count("mentorSupportTickets", { $ne: "Resolved" }),
+      count("promoterSupportTickets", { $ne: "resolved" }),
+      count("callbackRequests", { $in: ["pending", null] }),
+      count("questionReports", "open"),
+      count("creatorApplications", { $in: ["pending", null] }),
+    ]);
+    return { tickets, mentorTickets, promoterTickets, callbacks, reports, applications };
+  });
+
 export const getAdminAnalytics = createServerFn({ method: "POST" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     const { ObjectId } = await import("mongodb");
     const db = await getDb();
-
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-
-    const sumOf = async (match: Record<string, unknown>) => {
-      const r = await db
-        .collection("purchases")
-        .aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: "$amount" }, n: { $sum: 1 } } }])
-        .toArray();
-      return { total: (r[0]?.total as number) ?? 0, n: (r[0]?.n as number) ?? 0 };
-    };
-
-    const [totalStudents, allTime, monthly, recent, topAgg, mockTestsTaken, landingDemoCount, simulatorLiveCount] = await Promise.all([
+    const now = new Date();
+    const { monthStart, start, days } = salesWindow(now);
+    const purchases = db.collection("purchases");
+    const [totalStudents, totals, daily, recent, mockTestsTaken, landingDemoCount, simulatorLiveCount] = await Promise.all([
       db.collection("profiles").estimatedDocumentCount(),
-      sumOf({}),
-      sumOf({ purchasedAt: { $gte: startOfMonth } }),
-      db.collection("purchases").find({}).sort({ purchasedAt: -1 }).limit(8).toArray(),
-      db
-        .collection("purchases")
-        .aggregate([
-          { $match: { itemType: "bundle" } },
-          { $group: { _id: "$itemId", revenue: { $sum: "$amount" }, count: { $sum: 1 } } },
-          { $sort: { revenue: -1 } },
-          { $limit: 5 },
-        ])
-        .toArray(),
+      purchases.aggregate([
+        { $group: {
+          _id: null, total: { $sum: "$amount" }, n: { $sum: 1 },
+          monthly: { $sum: { $cond: [{ $gte: ["$purchasedAt", monthStart] }, "$amount", 0] } },
+        } },
+      ]).toArray(),
+      purchases.aggregate<SalesDay>([
+        { $match: { purchasedAt: { $gte: start, $lte: now } } },
+        { $group: {
+          _id: { $dateToString: { format: "%Y-%m-%d", date: "$purchasedAt", timezone: "Asia/Kolkata" } },
+          gross: { $sum: "$amount" }, purchases: { $sum: 1 },
+        } },
+        { $project: { _id: 0, date: "$_id", gross: 1, purchases: 1 } },
+      ]).toArray(),
+      purchases.find({}, { projection: { uid: 1, itemId: 1, itemType: 1, amount: 1, purchasedAt: 1 } })
+        .sort({ purchasedAt: -1 }).limit(5).toArray(),
       db.collection("testAttempts").estimatedDocumentCount(),
-      // The two free, no-signup-required CBT demos (landing page + /simulator/live).
-      // Anonymous, so this is a site-wide count only.
       db.collection("landingDemoAttempts").estimatedDocumentCount(),
       db.collection("simulatorLiveAttempts").estimatedDocumentCount(),
     ]);
-    const demoTestsTaken = landingDemoCount + simulatorLiveCount;
-    const totalRevenue = allTime.total;
-    const monthlyRevenue = monthly.total;
-
-    const recentBundleIds = recent.filter((p) => p.itemType === "bundle").map((p) => new ObjectId(p.itemId as string));
-    const recentMentorshipIds = recent
-      .filter((p) => p.itemType === "mentorship")
-      .map((p) => new ObjectId(p.itemId as string));
+    const items = (type: string) => recent
+      .filter(p => p.itemType === type && /^[a-f0-9]{24}$/i.test(String(p.itemId)))
+      .map(p => new ObjectId(String(p.itemId)));
+    const recentBundleIds = items("bundle");
+    const recentMentorshipIds = items("mentorship");
+    const recentTestIds = items("mentorTest");
     const recentUids = Array.from(new Set(recent.map((p) => p.uid as string)));
 
-    const [recentBundles, recentMentorship, recentProfiles] = await Promise.all([
-      recentBundleIds.length ? db.collection("bundles").find({ _id: { $in: recentBundleIds } }).toArray() : [],
-      recentMentorshipIds.length
-        ? db.collection("mentorshipBatches").find({ _id: { $in: recentMentorshipIds } }).toArray()
-        : [],
-      recentUids.length
-        ? db.collection("profiles").find({ uid: { $in: recentUids } }, { projection: { uid: 1, fullName: 1 } }).toArray()
-        : [],
+    const [bundles, batches, tests, profiles] = await Promise.all([
+      db.collection("bundles").find({ _id: { $in: recentBundleIds } }, { projection: { title: 1 } }).toArray(),
+      db.collection("mentorshipBatches").find({ _id: { $in: recentMentorshipIds } }, { projection: { name: 1 } }).toArray(),
+      db.collection("testCores").find({ _id: { $in: recentTestIds } }, { projection: { name: 1 } }).toArray(),
+      db.collection("profiles").find({ uid: { $in: recentUids } }, { projection: { uid: 1, fullName: 1 } }).toArray(),
     ]);
-    const bundleById = new Map(recentBundles.map((b) => [String(b._id), b]));
-    const mentorshipById = new Map(recentMentorship.map((b) => [String(b._id), b]));
-    const nameByUid = new Map(recentProfiles.map((p) => [p.uid as string, p.fullName as string]));
-
-    const recentPurchases = recent.map((p) => {
-      const item = p.itemType === "bundle" ? bundleById.get(p.itemId as string) : mentorshipById.get(p.itemId as string);
+    const recentPurchases = recent.map(p => {
+      const list = p.itemType === "bundle" ? bundles : p.itemType === "mentorTest" ? tests : batches;
+      const item = list.find(row => String(row._id) === String(p.itemId));
       return {
-        studentName: nameByUid.get(p.uid as string) ?? "Student",
-        itemTitle: item ? ((p.itemType === "bundle" ? item.title : item.name) as string) : "Deleted item",
-        itemType: p.itemType as "bundle" | "mentorship",
-        amount: p.amount as number,
+        id: String(p._id),
+        studentName: String(profiles.find(row => row.uid === p.uid)?.fullName || "Student"),
+        itemTitle: String(item?.title || item?.name || "Unavailable item"),
+        amount: Number(p.amount ?? 0),
         purchasedAt: p.purchasedAt instanceof Date ? p.purchasedAt.toISOString() : null,
       };
     });
-
-    // Top bundles by revenue — which content actually earns.
-    const revenueByBundle = new Map<string, number>(topAgg.map((t) => [String(t._id), t.revenue as number]));
-    const countByBundle = new Map<string, number>(topAgg.map((t) => [String(t._id), t.count as number]));
-    const topBundleIds = topAgg.map((t) => String(t._id)).filter((id) => /^[a-f0-9]{24}$/i.test(id));
-    const topBundleDocs = topBundleIds.length
-      ? await db.collection("bundles").find({ _id: { $in: topBundleIds.map((id) => new ObjectId(id)) } }).toArray()
-      : [];
-    const topBundleTitleById = new Map(topBundleDocs.map((b) => [String(b._id), b.title as string]));
-    const topBundles = topBundleIds.map((id) => ({
-      title: topBundleTitleById.get(id) ?? "Bundle",
-      revenue: revenueByBundle.get(id) ?? 0,
-      purchaseCount: countByBundle.get(id) ?? 0,
-    }));
-
     return {
       totalStudents,
-      totalRevenue,
-      monthlyRevenue,
-      totalPurchases: allTime.n,
+      totalRevenue: Number(totals[0]?.total ?? 0),
+      monthlyRevenue: Number(totals[0]?.monthly ?? 0),
+      totalPurchases: Number(totals[0]?.n ?? 0),
       mockTestsTaken,
-      demoTestsTaken,
+      demoTestsTaken: landingDemoCount + simulatorLiveCount,
       recentPurchases,
-      topBundles,
+      series: fillDays(days, daily),
+      asOf: now.toISOString(),
     };
   });
 

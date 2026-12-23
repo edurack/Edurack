@@ -94,14 +94,14 @@ function parseQuestionFile(name: string, text: string): unknown[] {
 }
 
 export function QuestionJsonUpload({
-  adminUser,
+  adminUser, onBusy,
   bundleId,
   testId,
   subject,
   enforceThreshold = true,
   onImported,
 }: {
-  adminUser: AdminUser;
+  adminUser: AdminUser; onBusy?: (value:boolean)=>void;
   bundleId: string;
   testId: string;
   /** Default for questions that don't name a subject. Empty is fine if every question does. */
@@ -138,6 +138,7 @@ export function QuestionJsonUpload({
     setRows(null);
     if (!files || files.length === 0) return;
     const list = Array.from(files);
+    onBusy?.(true); setBusy("checking");
 
     try {
       if (list.reduce((n, f) => n + f.size, 0) > MAX_BYTES) {
@@ -150,20 +151,20 @@ export function QuestionJsonUpload({
 
       setFileLabel(list.length === 1 ? list[0].name : `${list.length} files`);
       setRows(all);
-      setBusy("checking");
+
       setPreview(await call(all, true));
     } catch (err) {
       setRows(null);
       setError(err instanceof Error ? err.message : "Could not read that file.");
     } finally {
-      setBusy(null);
+      setBusy(null); onBusy?.(false);
     }
   }
 
   async function handleImport() {
     if (!rows) return;
     setError(null);
-    setBusy("importing");
+    onBusy?.(true); setBusy("importing");
     try {
       const res = await call(rows, false);
       if (!res.ok) {
@@ -176,7 +177,7 @@ export function QuestionJsonUpload({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed — nothing was saved.");
     } finally {
-      setBusy(null);
+      setBusy(null); onBusy?.(false);
     }
   }
 

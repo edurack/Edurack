@@ -12,8 +12,7 @@ import { PyqHero } from "@/components/dashboard/pyq-hero";
 import { NcertBanner } from "@/components/dashboard/ncert-banner";
 import { ProActiveCard } from "@/components/dashboard/pro-active-card";
 import type { DrillAccess } from "@/lib/pro";
-import { StreakPopup } from "@/components/dashboard/streak-popup";
-import { CompleteProfilePopup } from "@/components/dashboard/complete-profile-popup";
+import { missingProfileFields } from "@/lib/profile-completeness";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { noindexHead } from "@/lib/seo";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -448,7 +447,7 @@ function DashboardPage() {
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   const nav: { key: View; label: string; icon: typeof Home; badge?: number }[] = [
-    { key: "home", label: "Overview", icon: Home },
+    { key: "home", label: "Home", icon: Home },
     { key: "explore", label: "Explore", icon: Compass },
     { key: "sessions", label: "Sessions", icon: CalendarDays, badge: freeSessionCount || undefined },
     { key: "tests", label: "Tests", icon: ClipboardList },
@@ -461,14 +460,6 @@ function DashboardPage() {
   return (
     <div className="min-h-screen bg-background">
       <AppHeader user={user} displayName={profile?.fullName} />
-      <StreakPopup />
-      <CompleteProfilePopup
-        // Never interrupt a student who hasn't answered a single question yet: practice first, paperwork later.
-        hold={!statsFailed && (practiceStats === null || practiceStats.questionsAnswered === 0)}
-        profile={profile ? { fullName: profile.fullName, mobile: profile.mobile, city: profile.city } : null}
-        onSaved={(next) => setProfile((prev) => (prev ? { ...prev, ...next } : prev))}
-      />
-
       <div className="mx-auto flex max-w-7xl gap-10 px-4 sm:px-6">
         {/* ── Sidebar (desktop) ─────────────────────────────── */}
         <aside className="sticky top-24 hidden h-[calc(100vh-7rem)] w-56 shrink-0 flex-col justify-between py-8 md:flex">
@@ -691,23 +682,29 @@ function Overview({ upcoming, bookingsLoaded, perf, stats, statsFailed, reloadSt
     <div className="space-y-10 sm:space-y-12">
       {/* 1. Where to start: goal + numbers, one "continue" button, a soft tile per subject. A brand-new student gets one button. */}
       <div className="space-y-6">
-        <ProActiveCard access={proAccess} compact />
         <PyqHero stats={stats} statsFailed={statsFailed} />
       </div>
 
-      {/* 2. The one banner. */}
-      {!isNew && <NcertBanner isPro={isPro} />}
-
-      {/* 3. Mentors to talk to, each with a one-time guidance session that can be booked right here. */}
-      <MentorsForYou mentors={mentors} offerings={offerings} slotsByOffering={slotsByOffering} track={profile?.track ?? ""} onSeeAll={() => go("mentors")} getToken={getToken} onBooked={onBooked} />
-
-      {/* 4. Quick Mock. */}
+      <nav aria-label="Study shortcuts" className="grid grid-cols-3 gap-2 text-center text-sm font-bold text-primary">
+        <Link className="rounded-2xl border border-border px-1 py-4 hover:bg-secondary" to="/pyq">Chapters</Link>
+        <Link className="rounded-2xl border border-border px-1 py-4 hover:bg-secondary" to="/notebook">Notebook</Link>
+        <Link className="rounded-2xl border border-border px-1 py-4 hover:bg-secondary" to="/pyq-drill">Quick mock</Link>
+      </nav>
+      {!isNew && <PracticePerformanceCard stats={stats} failed={statsFailed} onRetry={reloadStats} targetExam={profile?.targetExam} tests={perf} />}
       {!isNew && <QuickMockCard status={qmStatus} loaded={qmLoaded} exam={profile?.targetExam} source="dashboard" />}
+      {!isNew && <NcertBanner isPro={isPro} />}
+      <ProActiveCard access={proAccess} compact />
+      <MentorsForYou mentors={mentors} offerings={offerings} slotsByOffering={slotsByOffering} track={profile?.track ?? ""} onSeeAll={() => go("mentors")} getToken={getToken} onBooked={onBooked} />
 
       {/* 5. Everything else, quieter and further down. */}
       <section aria-label="More" className="border-t border-foreground/10 pt-10 sm:pt-12">
         <SectionHeading quiet>More</SectionHeading>
         <div className="mt-8 space-y-10 sm:space-y-12">
+          {profile && missingProfileFields(profile).length > 0 && (
+            <Link to="/profile" className="flex min-h-12 items-center justify-between rounded-2xl border border-border px-4 text-sm font-semibold text-primary">
+              Complete your profile <span aria-hidden>→</span>
+            </Link>
+          )}
           {/* Exam, class and target year: only what's missing, one tap each, never blocks practice. */}
           <PrepSetupCard
             profile={profile ? { targetExam: profile.targetExam, track: profile.track, targetYear: profile.targetYear } : null}
@@ -715,7 +712,7 @@ function Overview({ upcoming, bookingsLoaded, perf, stats, statsFailed, reloadSt
             onSaved={(n) => onProfileSaved({ ...(n.targetExam !== undefined ? { targetExam: n.targetExam ?? "" } : {}), ...(n.track !== undefined ? { track: (n.track ?? "") as Track } : {}), ...(n.targetYear !== undefined ? { targetYear: n.targetYear ?? null } : {}) })}
           />
 
-          {!isNew && <PracticePerformanceCard stats={stats} failed={statsFailed} onRetry={reloadStats} targetExam={profile?.targetExam} tests={perf} />}
+
 
           {!isNew && (
             <nav aria-label="Shortcuts" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
@@ -1043,4 +1040,4 @@ function MentorCard({ mentor, index = 0 }: { mentor: MentorDirectoryEntry; index
       </Link>
     </motion.div>
   );
-}
+}

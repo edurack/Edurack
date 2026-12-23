@@ -1,3 +1,4 @@
+import { Link,useBlocker } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { IconLoader2 as Loader2, IconCircleCheck as CheckCircle2, IconBook2 as BookOpen, IconCalendar as Calendar, IconAlertCircle as AlertCircle } from "@tabler/icons-react";
 import { ListChecks, FileQuestion, Circle, Hash } from "lucide-react"; // TODO: no Tabler mapping found yet
@@ -61,7 +62,7 @@ const inputClass =
 const textareaClass =
   "clay-inset w-full resize-none rounded-2xl px-4 py-3 text-sm text-foreground placeholder:text-foreground/40 focus:outline-none";
 
-export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser }) {
+export function QuestionIngestionModule({ adminUser, initialBundle, initialTest }: { adminUser: AdminUser; initialBundle?: string; initialTest?: string }) {
   const [bundles, setBundles] = useState<BundleOption[] | null>(null);
   const [tests, setTests] = useState<TestOption[] | null>(null);
 
@@ -127,15 +128,30 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
   const topicList = chapterList.find((c) => c.chapter === chapter)?.topics ?? [];
   const subjectRules = (selectedTest?.attemptRules ?? []).filter((r) => r.subject === subject);
 
-  // ─── Load bundles once ─────────────────────────────────────────────────
+  const [bundleFailure,setBundleFailure]=useState(false);
+  const [testsFailure,setTestsFailure]=useState(false);
+  const [countFailure,setCountFailure]=useState(false);
+  const [reloadBundles,retryBundles]=useState(0);
+  const [reloadTests,retryTests]=useState(0);
+  const [reloadCount,retryCount]=useState(0);
+  const [entry,setEntry]=useState<"manual"|"upload"|"rules">("manual");
+  const [uploadBusy,setUploadBusy]=useState(false);
+  const working = saving || uploadBusy || groupSaving;
+  useBlocker({
+    disabled: !working,
+    enableBeforeUnload: working,
+    shouldBlockFn: () => !window.confirm("Questions are being saved or checked. Leave before this finishes?"),
+  });
   useEffect(() => {
-    (async () => {
-      const token = await adminUser.getIdToken();
-      const { bundles: rows } = await listBundles({ data: { token } });
-      setBundles(rows.map((b) => ({ id: b.id, title: b.title, exam: b.exam })));
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminUser]);
+    let stale=false;
+    setBundleFailure(false);
+    adminUser.getIdToken().then(token=>listBundles({data:{token}})).then(({bundles:rows})=>{
+      if(stale)return;
+      setBundles(rows.map(({id,title,exam})=>({id,title,exam})));
+      if(initialBundle&&rows.some(row=>row.id===initialBundle))setBundleId(initialBundle);
+    }).catch(()=>{if(!stale)setBundleFailure(true)});
+    return ()=>{stale=true};
+  }, [adminUser,initialBundle,reloadBundles]);
 
   // ─── Load the syllabus of the selected bundle's exam (seeded server-side on first use)
   useEffect(() => {
@@ -160,31 +176,18 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adminUser, bundleId, bundleExam]);
 
-  // ─── Load tests (with their real subjects + weightage) when bundle changes
   useEffect(() => {
-    if (!bundleId) {
-      setTests(null);
-      setTestId("");
-      return;
-    }
-    (async () => {
-      setTests(null);
-      setTestId("");
-      setSubject("");
-      const token = await adminUser.getIdToken();
-      const { testCores } = await listTestCoresForBundle({ data: { token, bundleId } });
-      setTests(
-        testCores.map((t) => ({
-          id: t.id,
-          name: t.name,
-          subjects: t.subjects ?? [],
-          weightage: t.weightage ?? [],
-          attemptRules: t.attemptRules ?? [],
-        })),
-      );
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bundleId, adminUser]);
+    setTestsFailure(false);
+    setTests(null); setTestId(""); setSubject("");
+    if(!bundleId)return;
+    let stale=false;
+    adminUser.getIdToken().then(token=>listTestCoresForBundle({data:{token,bundleId}})).then(({testCores})=>{
+      if(stale)return;
+      setTests(testCores.map(t=>({ id:t.id,name:t.name,subjects:t.subjects??[],weightage:t.weightage??[],attemptRules:t.attemptRules??[] })));
+      if(initialTest&&initialBundle===bundleId&&testCores.some(t=>t.id===initialTest))setTestId(initialTest);
+    }).catch(()=>{if(!stale)setTestsFailure(true)});
+    return ()=>{stale=true};
+  }, [bundleId,adminUser,initialTest,initialBundle,reloadTests]);
 
   // Reset subject whenever the test changes — the previous test's subject
   // almost certainly doesn't exist on the new one.
@@ -204,41 +207,22 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
     setGroupError(null);
   }, [subject, testId]);
 
-  // ─── Fetch how many questions already exist for this test+subject, and
-  // derive the next question number and this subject's threshold from it.
-  // Runs every time the subject changes, so switching subjects mid-session
-  // always shows that subject's own numbering, not a shared counter.
-  useEffect(() => {
-    if (!testId || !subject) {
-      setNextNumber(null);
-      setThreshold(null);
-      return;
-    }
-    (async () => {
-      setCountLoading(true);
-      try {
-        const token = await adminUser.getIdToken();
-        const { questions } = await listQuestionsForTestSubject({ data: { token, testId, subject } });
-        setNextNumber(questions.length + 1);
-        setSubjectQs(questions.map((q) => ({ questionNo: q.questionNo, type: q.type })));
-        const w = selectedTest?.weightage.find((row) => row.subject === subject);
-        setThreshold(w ? w.questionCount : null);
-      } finally {
-        setCountLoading(false);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [testId, subject]);
+  // Discard late responses when switching subjects quickly.
+  useEffect(()=>{
+    setNextNumber(null);setThreshold(null);setSubjectQs([]);setCountFailure(false);
+    if(!testId||!subject)return;
+    let stale=false;
+    setCountLoading(true);
+    adminUser.getIdToken().then(token=>listQuestionsForTestSubject({data:{token,testId,subject}})).then(({questions})=>{
+      if(stale)return;
+      setNextNumber(questions.length+1);
+      setSubjectQs(questions.map(({questionNo,type})=>({questionNo,type})));
+      setThreshold(selectedTest?.weightage.find(row=>row.subject===subject)?.questionCount??null);
+    }).catch(()=>{if(!stale)setCountFailure(true)}).finally(()=>{if(!stale)setCountLoading(false)});
+    return ()=>{stale=true};
+  },[testId,subject,adminUser,selectedTest,reloadCount]);
 
-  // After a JSON upload: re-read this subject's questions so the counter, the
-  // "x / y" indicator and the attempt-group picker all reflect the new rows.
-  async function refreshSubjectQuestions() {
-    if (!testId || !subject) return;
-    const token = await adminUser.getIdToken();
-    const { questions } = await listQuestionsForTestSubject({ data: { token, testId, subject } });
-    setNextNumber(questions.length + 1);
-    setSubjectQs(questions.map((q) => ({ questionNo: q.questionNo, type: q.type })));
-  }
+  async function refreshSubjectQuestions(){ retryCount(v=>v+1); }
 
   function resetQuestionFields() {
     setQuestionType("mcq");
@@ -261,6 +245,7 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
     setSuccess(false);
     setSavedOutOfSyllabus(false);
 
+    if(entry!=="manual"||working)return;
     if (!bundleId) return setError("Select a parent bundle.");
     if (!testId) return setError("Select a test within that bundle.");
     if (!subject) return setError("Select a subject.");
@@ -408,28 +393,38 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
   return (
     <div>
       <ModuleHeader
-        title="Question Ingestion Pipeline"
-        subtitle="Bundle → Test → Subject. Question numbering is automatic, per subject."
+        title="Add test questions"
+        subtitle="Choose a test, then write a question or import a JSON file."
       />
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="ed-modes" role="group" aria-label="Question action">
+          <button type="button" disabled={working} aria-pressed={entry==="manual"} onClick={()=>setEntry("manual")}>Write a question</button>
+          <button type="button" disabled={working} aria-pressed={entry==="upload"} onClick={()=>setEntry("upload")}>Import JSON</button>
+          <button type="button" disabled={working} aria-pressed={entry==="rules"} onClick={()=>setEntry("rules")}>Attempt rules</button>
+        </div>
         {/* ── Context selectors ──────────────────────────────────────── */}
         <div className="clay p-5 sm:p-6">
           <div className="mb-4 flex items-center gap-2">
             <ListChecks className="h-4 w-4 text-foreground/60" />
             <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">
-              Ingestion context
+              Choose a test
             </h2>
           </div>
 
+          {bundleFailure && <p role="alert">Couldn’t load bundles. <button type="button" className="admin-control" onClick={()=>retryBundles(v=>v+1)}>Try again</button></p>}
+          {testsFailure && <p role="alert">Couldn’t load tests. <button type="button" className="admin-control" onClick={()=>retryTests(v=>v+1)}>Try again</button></p>}
+          {bundles && !bundles.length && <Link className="ed-inline" to="/admin/dashboard" search={{tab:"bundles"}}>Create your first bundle →</Link>}
+          {tests && !tests.length && <Link className="ed-inline" to="/admin/dashboard" search={{tab:"testCore",bundleId}}>Create a test in this bundle →</Link>}
+          {initialTest && bundleId===initialBundle && tests && !tests.some(t=>t.id===initialTest) && <p role="alert">The linked test is unavailable. Select another test.</p>}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <ClayField label="Parent bundle">
+            <ClayField label="Bundle">
               <select
-                value={bundleId}
-                onChange={(e) => setBundleId(e.target.value)}
+                aria-label="Bundle" disabled={working||!bundles?.length} value={bundleId}
+                onChange={(e) => {setTestId("");setSubject("");setTests(null);setBundleId(e.target.value)}}
                 className={inputClass + " appearance-none"}
               >
-                <option value="">{bundles === null ? "Loading…" : "Select bundle"}</option>
+                <option value="">{bundleFailure?"Unavailable":bundles === null ? "Loading…" : "Select bundle"}</option>
                 {(bundles ?? []).map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.title}
@@ -440,13 +435,13 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
 
             <ClayField label="Test">
               <select
-                value={testId}
-                onChange={(e) => setTestId(e.target.value)}
-                disabled={!bundleId}
+                aria-label="Test" value={testId}
+                onChange={(e) => {setSubject("");setTestId(e.target.value)}}
+                disabled={working||!bundleId||!tests?.length}
                 className={inputClass + " appearance-none disabled:opacity-50"}
               >
                 <option value="">
-                  {!bundleId ? "Select a bundle first" : tests === null ? "Loading…" : "Select test"}
+                  {!bundleId ? "Select a bundle first" : testsFailure?"Unavailable":tests === null ? "Loading…" : "Select test"}
                 </option>
                 {(tests ?? []).map((t) => (
                   <option key={t.id} value={t.id}>
@@ -456,11 +451,11 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
               </select>
             </ClayField>
 
-            <ClayField label="Subject">
+            <ClayField label={entry==="upload"?"Default subject (optional)":"Subject"}>
               <select
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                disabled={!testId || !hasSubjects}
+                aria-label="Subject" value={subject}
+                onChange={(e) => {setNextNumber(null);setSubject(e.target.value)}}
+                disabled={working || !testId || !hasSubjects}
                 className={inputClass + " appearance-none disabled:opacity-50"}
               >
                 <option value="">
@@ -478,10 +473,10 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
           {testId && !hasSubjects && (
             <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-rose-600">
               <AlertCircle className="h-3.5 w-3.5" />
-              This test has no subject tags configured — add them in Test Core before entering questions.
+              This test needs subjects. <Link to="/admin/dashboard" className="underline" search={{tab:"testCore",bundleId}}>Edit the test</Link>
             </p>
           )}
-          {(!bundleId || !testId || !subject) && hasSubjects && (
+          {(!bundleId || !testId || !subject) && hasSubjects && entry!=="upload" && (
             <p className="mt-3 flex items-center gap-1.5 text-xs text-foreground/40">
               <BookOpen className="h-3 w-3" />
               Select a bundle, test, and subject above to enable question entry below.
@@ -491,11 +486,11 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
           {contextReady && (
             <div className="clay-inset mt-4 flex items-center gap-2 rounded-2xl px-4 py-3">
               <Hash className="h-4 w-4 shrink-0 text-foreground/50" />
-              {countLoading || nextNumber === null ? (
+              {countFailure ? <span role="alert">Couldn’t count questions. <button type="button" className="admin-control" onClick={()=>retryCount(v=>v+1)}>Retry count</button></span> : countLoading || nextNumber === null ? (
                 <span className="text-sm text-foreground/50">Working out the next question number…</span>
               ) : (
                 <span className="text-sm font-semibold text-foreground">
-                  Adding question {nextNumber}
+                  {entry==="manual"?"Adding question "+nextNumber:"Saved questions: "+(nextNumber-1)}
                   {threshold !== null ? ` of ${threshold}` : ""} for {subject}
                 </span>
               )}
@@ -505,17 +500,17 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
 
         {/* ── Bulk JSON upload ────────────────────────────────────────── */}
         {bundleId && testId && (
-          <QuestionJsonUpload
+          <div hidden={entry!=="upload"}><QuestionJsonUpload key={[bundleId,testId,subject].join("/")}
             adminUser={adminUser}
             bundleId={bundleId}
             testId={testId}
             subject={subject}
-            onImported={refreshSubjectQuestions}
-          />
+            onBusy={setUploadBusy} onImported={refreshSubjectQuestions}
+          /></div>
         )}
 
         {/* ── Optional-attempt group ("attempt any N of M") ─────────── */}
-        {contextReady && (
+        {contextReady && entry==="rules" && (
           <div className="clay p-5 sm:p-6">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
@@ -588,6 +583,7 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
           </div>
         )}
 
+        {contextReady&&entry==="manual"&&<>
         {/* ── Core question inputs ──────────────────────────────────── */}
         <div className={`clay p-5 sm:p-6 ${!contextReady ? "opacity-50" : ""}`}>
           <div className="mb-4 flex items-center gap-2">
@@ -895,6 +891,7 @@ export function QuestionIngestionModule({ adminUser }: { adminUser: AdminUser })
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save question"}
           </button>
         </div>
+        </>}
       </form>
     </div>
   );

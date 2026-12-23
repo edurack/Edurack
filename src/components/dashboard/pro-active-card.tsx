@@ -30,6 +30,12 @@ export function ProActiveCard({ access, className, compact = false }: { access: 
   const untilLabel = until.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
   const showNotice = !!user && !closed && !noticeClosed(user.uid);
 
+  function closeNotice() {
+    setClosed(true);
+    try { if (user) localStorage.setItem(noticeStorageKey(user.uid), "1"); }
+    catch { /* Dismiss for this visit even if storage is unavailable. */ }
+  }
+
   if (compact) {
     return (
       <section aria-label="Your Edurack Pro plan" data-testid="pro-active-card" className={cn("flex min-h-11 items-center justify-between gap-3 rounded-full bg-amber-500/10 pl-4 pr-3", className)}>

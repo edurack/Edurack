@@ -1,30 +1,21 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { PromoterHubModule } from "@/components/promoter-hub-module";
-import { useEffect, useMemo, useState, useRef, type FormEvent } from "react";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel } from "@/components/ui/alert-dialog";
+import { CatchBoundary, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Activity, lazy, Suspense, type ComponentType, useEffect, useMemo, useState, useRef, type FormEvent } from "react";
 import { listAllMentorTickets, respondToMentorTicket } from "@/server-functions/admin";
-import { IconLoader2 as Loader2, IconShieldCheck as ShieldCheck, IconLayoutDashboard as LayoutDashboard, IconTrash as Trash2, IconUsers as Users, IconSchool as GraduationCap, IconLogout as LogOut, IconUsersGroup as Users2, IconCurrencyRupee as IndianRupee, IconX as X, IconMenu2 as Menu, IconClipboardList as ClipboardList, IconSearch as Search, IconChevronDown as ChevronDown, IconAlertCircle as AlertCircle, IconLifebuoy as LifeBuoy, IconSend as Send, IconArrowUpRight as ArrowUpRight, IconArrowLeft as ArrowLeft, IconShoppingBag as ShoppingBag, IconCircleCheck as CheckCircle2, IconStack2 as Layers3, IconMail as Mail, IconPhone as Phone, IconMapPin as MapPin, IconStar as Star, IconFileText as FileText, IconCopy as Copy, IconBrandYoutube as Youtube, IconBrandInstagram as Instagram, IconBrandLinkedin as Linkedin, IconBrandX as Twitter, IconSpeakerphone as Megaphone, IconSend as SendIcon, IconBuilding as Building2, IconCalendar as Calendar, IconRosetteDiscountCheck as BadgeCheck, IconTag as Tag, IconProps, IconUserCheck as UserCheck, IconFlask as FlaskConical } from "@tabler/icons-react";
-import { ClipboardCheck, Sparkles, Smartphone, MonitorOff, Package, Boxes, ListChecks, RefreshCw, Inbox, MessageSquareText, Wallet, FileCheck, UserPlus, ThumbsUp, ThumbsDown, Link2, PhoneCall, Flame, History } from "lucide-react";
+import { IconLoader2 as Loader2, IconShieldCheck as ShieldCheck, IconTrash as Trash2, IconSchool as GraduationCap, IconUsersGroup as Users2, IconCurrencyRupee as IndianRupee, IconX as X, IconSearch as Search, IconAlertCircle as AlertCircle, IconLifebuoy as LifeBuoy, IconSend as Send, IconArrowUpRight as ArrowUpRight, IconArrowLeft as ArrowLeft, IconShoppingBag as ShoppingBag, IconCircleCheck as CheckCircle2, IconStack2 as Layers3, IconMail as Mail, IconPhone as Phone, IconMapPin as MapPin, IconStar as Star, IconFileText as FileText, IconCopy as Copy, IconBrandYoutube as Youtube, IconBrandInstagram as Instagram, IconBrandLinkedin as Linkedin, IconBrandX as Twitter, IconSend as SendIcon, IconBuilding as Building2, IconCalendar as Calendar, IconRosetteDiscountCheck as BadgeCheck } from "@tabler/icons-react";
+import { Download, ClipboardCheck, Smartphone, MonitorOff, ListChecks, RefreshCw, Inbox, MessageSquareText, UserPlus, ThumbsUp, ThumbsDown, Link2, PhoneCall, Flame, History } from "lucide-react";
 import { useAdminClaim } from "@/lib/use-admin-claim";
-import { BlogHubModule } from "@/components/admin/blog-hub-module";
-import { ProModule } from "@/components/admin/pro-module";
-import { ProductAnalyticsModule } from "@/components/admin/product-analytics-module";
-import { ResourcesModule } from "@/components/admin/resources-module";
-import { JeeResourcesModule } from "@/components/admin/jee-resources-module";
-import { QuestionReportsModule } from "@/components/admin/question-reports-module";
-import { OutreachModule } from "@/components/admin/outreach-module";
-import { TeamModule } from "@/components/admin/team-module";
 import { getTeamOverview } from "@/server-functions/team";
-import { GrowthHubModule } from "@/components/admin/growth-hub-module";
-import { GrowthOpsModule } from "@/components/admin/growth-ops-module";
-import { LeaderboardModule } from "@/components/admin/leaderboard-module";
-import { IconTrendingUp as TrendingUpIcon, IconTrophy as TrophyIcon, IconUsersGroup as TeamIcon, IconChartBar as ChartBarIcon } from "@tabler/icons-react";
 import { StudentPracticeActivity } from "@/components/admin/student-practice-activity";
-import { NeetAnalyticsModule } from "@/components/admin/neet-analytics-module";
-import { Flag as FlagIcon } from "lucide-react";
 import { adminSignOutUser } from "@/lib/admin-auth-client";
-import { installAdminFetchGuard } from "@/lib/admin-fetch-guard";import {
-  getAdminAnalytics,
-  listAllPurchasesAdmin, 
+import { installAdminFetchGuard } from "@/lib/admin-fetch-guard";
+import { AdminWorkspace } from "@/components/admin/workspace";
+import { OverviewModule } from "@/components/admin/overview";
+import { isModuleKey, toolFor, readAdminSearch, type ModuleKey } from "@/lib/admin-sections";
+import workspaceCss from "@/components/admin/workspace.css?url";
+import {
+  listAllPurchasesAdmin,
   listStudents,
   updateApplicationVerification,
   getAdminStudentFullProfile,
@@ -57,107 +48,82 @@ import {
 import { updateMentorLockedInfo } from "@/server-functions/mentor-auth";
 import { getMentorOnboardingDetails, markMentorProfileCreated, markMentorshipBatchLinked } from "@/server-functions/mentor-onboarding";
 import { EXAM_KEYS, EXAM_LABELS as EXAM_LABEL_MAP, type Track, type ExamKey } from "@/lib/admin-types";
-import { BundleCreationModule, BundleManagementModule } from "@/components/bundle-modules";
-import { TestCoreModule } from "@/components/test-core-module";
-import { QuestionIngestionModule } from "@/components/question-ingestion-module";
-import { BundleInspectorModule } from "@/components/bundle-inspector-module";
-import { MentorHubModule } from "@/components/mentor-hub-module";
-import { SellTestsAdminModule } from "@/components/sell-tests-admin-module";
-import { InternHubModule } from "@/components/admin/intern-hub-module";
-import { InternTrialModule } from "@/components/admin/intern-trial-module";
 import { useForceLightTheme } from "@/lib/use-force-light-theme";
 
 
-type ModuleKey =
-  | "overview"
-  | "bundles"
-  | "bundleManage"
-  | "testCore"
-  | "questions"
-  | "neetAnalytics"
-  | "sellTests"
-  | "pro"
-  | "inspector"
-  | "students"
-  | "outreach"
-  | "growth"
-  | "growthOps"
-  | "analytics"
-  | "leaderboard"
-  | "team"
-  | "applications"
-  | "mentors"
-  | "promoters"
-  | "blogs" 
-  | "resources"
-  | "jeeResources"
-  | "interns"
-  | "reports"
-  | "internTrials"
-  | "dangerZone"
-  | "tickets";
+// Warm the module code only. Opening a screen still controls all data requests.
+function onDemand<T extends ComponentType<any>>(load: () => Promise<{default:T}>) {
+  return Object.assign(lazy(load), { warm: () => { void load().catch(() => {}); } });
+}
 
-type ModuleDef = { key: ModuleKey; label: string; icon: typeof LayoutDashboard };
+// Editors and specialist tools are fetched only when opened.
+const PromoterHubModule = onDemand(() => import("@/components/promoter-hub-module").then(m => ({ default: m.PromoterHubModule })));
+const BlogHubModule = onDemand(() => import("@/components/admin/blog-hub-module").then(m => ({ default: m.BlogHubModule })));
+const ProModule = onDemand(() => import("@/components/admin/pro-module").then(m => ({ default: m.ProModule })));
+const ProductAnalyticsModule = onDemand(() => import("@/components/admin/product-analytics-module").then(m => ({ default: m.ProductAnalyticsModule })));
+const ResourcesModule = onDemand(() => import("@/components/admin/resources-module").then(m => ({ default: m.ResourcesModule })));
+const JeeResourcesModule = onDemand(() => import("@/components/admin/jee-resources-module").then(m => ({ default: m.JeeResourcesModule })));
+const QuestionReportsModule = onDemand(() => import("@/components/admin/question-reports-module").then(m => ({ default: m.QuestionReportsModule })));
+const OutreachModule = onDemand(() => import("@/components/admin/outreach-module").then(m => ({ default: m.OutreachModule })));
+const TeamModule = onDemand(() => import("@/components/admin/team-module").then(m => ({ default: m.TeamModule })));
+const GrowthHubModule = onDemand(() => import("@/components/admin/growth-hub-module").then(m => ({ default: m.GrowthHubModule })));
+const GrowthOpsModule = onDemand(() => import("@/components/admin/growth-ops-module").then(m => ({ default: m.GrowthOpsModule })));
+const LeaderboardModule = onDemand(() => import("@/components/admin/leaderboard-module").then(m => ({ default: m.LeaderboardModule })));
+const NcertLineByLineModule = onDemand(() => import("@/components/admin/ncert-line-by-line-module").then(m => ({ default: m.NcertLineByLineModule })));
+const NeetAnalyticsModule = onDemand(() => import("@/components/admin/neet-analytics-module").then(m => ({ default: m.NeetAnalyticsModule })));
+const BundleCreationModule = onDemand(() => import("@/components/bundle-modules").then(m => ({ default: m.BundleCreationModule })));
+const BundleManagementModule = onDemand(() => import("@/components/bundle-modules").then(m => ({ default: m.BundleManagementModule })));
+const TestCoreModule = onDemand(() => import("@/components/test-core-module").then(m => ({ default: m.TestCoreModule })));
+const QuestionIngestionModule = onDemand(() => import("@/components/question-ingestion-module").then(m => ({ default: m.QuestionIngestionModule })));
+const BundleInspectorModule = onDemand(() => import("@/components/bundle-inspector-module").then(m => ({ default: m.BundleInspectorModule })));
+const MentorHubModule = onDemand(() => import("@/components/mentor-hub-module").then(m => ({ default: m.MentorHubModule })));
+const SellTestsAdminModule = onDemand(() => import("@/components/sell-tests-admin-module").then(m => ({ default: m.SellTestsAdminModule })));
+const InternHubModule = onDemand(() => import("@/components/admin/intern-hub-module").then(m => ({ default: m.InternHubModule })));
+const InternTrialModule = onDemand(() => import("@/components/admin/intern-trial-module").then(m => ({ default: m.InternTrialModule })));
 
-// "Test Series" and "Announcements" have been removed entirely — Test Series
-// wrote to a collection the real exam engine never reads, and Announcements
-// posted somewhere the student dashboard doesn't read yet. Keeping either
-// around just meant admins could enter data with no visible effect.
-const MODULE_GROUPS: { label: string; items: ModuleDef[] }[] = [
-  { label: "Overview", items: [{ key: "overview", label: "Overview", icon: LayoutDashboard }, { key: "growth", label: "Growth Hub", icon: TrendingUpIcon as any }, { key: "growthOps", label: "Growth ops", icon: ChartBarIcon as any }, { key: "analytics", label: "Analytics", icon: ChartBarIcon as any }, { key: "leaderboard", label: "Student of the week", icon: TrophyIcon as any }] },
-  {
-    label: "Content",
-    items: [
-      { key: "bundles", label: "Create Bundle", icon: Package  as any },
-      { key: "bundleManage", label: "Manage Bundles", icon: Boxes  as any },
-      { key: "testCore", label: "Test Core", icon: ClipboardList  as any },
-      { key: "questions", label: "Questions", icon: ListChecks  as any },
-      { key: "neetAnalytics", label: "NEET Analytics", icon: ChartBarIcon as any },
-      { key: "sellTests", label: "Sell Tests", icon: Tag },
-      { key: "pro", label: "Edurack Pro", icon: Sparkles as any },
-      { key: "inspector", label: "Inspector", icon: Search },
-      { key: "blogs", label: "Blog", icon: FileText },
-      { key: "resources", label: "Free Resources", icon: FileText },
-      { key: "jeeResources", label: "JEE Resources", icon: FileText },
-
-
-
-    ],
-  },
-  {
-  label: "People",
-  items: [
-    { key: "team", label: "Team", icon: TeamIcon as any },
-    { key: "students", label: "Students", icon: Users },
-    { key: "outreach", label: "Outreach", icon: Mail as any },
-    { key: "applications", label: "Applications", icon: FileCheck as any},
-    { key: "mentors", label: "Mentors", icon: GraduationCap },
-    { key: "promoters", label: "Promoters", icon: Megaphone },  // ← add (Megaphone already imported)
-    { key: "interns", label: "Interns", icon: UserCheck as any },
-    { key: "internTrials", label: "Intern Trials", icon: FlaskConical as any },
-  ],
-},
-  { label: "Support", items: [{ key: "tickets", label: "Tickets", icon: LifeBuoy }, { key: "reports", label: "Question reports", icon: FlagIcon as any }] },
-  { label: "Danger Zone", items: [{ key: "dangerZone", label: "Danger Zone", icon: Trash2 }] },
-];
-
-const MODULE_LOOKUP: Record<ModuleKey, ModuleDef> = Object.fromEntries(
-  MODULE_GROUPS.flatMap((g) => g.items).map((i) => [i.key, i]),
-) as Record<ModuleKey, ModuleDef>;
-const MODULE_KEYS = Object.keys(MODULE_LOOKUP) as ModuleKey[];
+const deferred: Partial<Record<ModuleKey,{warm:()=>void}>> = {
+  ncert: NcertLineByLineModule,
+  bundles: BundleCreationModule,
+  bundleManage: BundleManagementModule,
+  testCore: TestCoreModule,
+  questions: QuestionIngestionModule,
+  neetAnalytics: NeetAnalyticsModule,
+  inspector: BundleInspectorModule,
+  sellTests: SellTestsAdminModule,
+  pro: ProModule,
+  outreach: OutreachModule,
+  growth: GrowthHubModule,
+  growthOps: GrowthOpsModule,
+  analytics: ProductAnalyticsModule,
+  leaderboard: LeaderboardModule,
+  team: TeamModule,
+  mentors: MentorHubModule,
+  promoters: PromoterHubModule,
+  blogs: BlogHubModule,
+  resources: ResourcesModule,
+  jeeResources: JeeResourcesModule,
+  reports: QuestionReportsModule,
+  interns: InternHubModule,
+  internTrials: InternTrialModule,
+  ncertAccess: NcertLineByLineModule,
+  ncertManage: NcertLineByLineModule,
+  ncertChapter: NcertLineByLineModule,
+};
+function warmTool(key:ModuleKey) {
+  const connection = (navigator as Navigator & {connection?:{saveData?:boolean;effectiveType?:string}}).connection;
+  if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
+  deferred[key]?.warm();
+}
 
 export const Route = createFileRoute("/admin/dashboard")({
   head: () => ({
+    links: [{ rel: "stylesheet", href: workspaceCss }],
     meta: [
-      { title: "Admin Command Center · Edurack" },
+      { title: "Admin dashboard · Edurack" },
       { name: "robots", content: "noindex" },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>): { tab?: ModuleKey; ticketId?: string } => {
-    const raw = typeof search.tab === "string" ? (search.tab as ModuleKey) : undefined;
-    const ticketId = typeof search.ticketId === "string" ? search.ticketId : undefined;
-    return { tab: raw && MODULE_KEYS.includes(raw) ? raw : undefined, ticketId };
-  },
+  validateSearch: readAdminSearch,
   component: AdminDashboardPage,
 });
 
@@ -192,9 +158,8 @@ function AdminDashboardPage() {
   useForceLightTheme();
   const { adminUser, isAdmin, loading } = useAdminClaim();
   const navigate = useNavigate();
-  const { tab, ticketId } = Route.useSearch();
+  const { tab, ticketId, bundleId, testId } = Route.useSearch();
   const activeModule: ModuleKey = tab ?? "overview";
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // De-dupe, briefly cache and quietly retry admin data calls.
   useEffect(() => installAdminFetchGuard(), []);
@@ -217,8 +182,7 @@ function AdminDashboardPage() {
   }, [adminUser, isAdmin]);
 
   function setActiveModule(key: ModuleKey) {
-    navigate({ to: "/admin/dashboard", search: { tab: key }, replace: true });
-    setDrawerOpen(false);
+    navigate({ to: "/admin/dashboard", search: { tab: key } });
   }
 
   async function handleSignOut() {
@@ -228,7 +192,7 @@ function AdminDashboardPage() {
       console.error("Sign out failed:", err);
     } finally {
       navigate({ to: "/admin/auth" });
-  }
+    }
   }
 
   if (loading || !adminUser || !isAdmin) {
@@ -239,165 +203,59 @@ function AdminDashboardPage() {
     );
   }
 
-  const adminEmail = (adminUser as { email?: string | null })?.email ?? undefined;
-  const activeDef = MODULE_LOOKUP[activeModule];
-
   return (
-    <div className="relative min-h-screen bg-background">
-
-      <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-background py-5 md:flex">
-          <SidebarContent
-            activeModule={activeModule}
-            onSelect={setActiveModule}
-            onSignOut={handleSignOut}
-            adminEmail={adminEmail}
-          />
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="clay-sm sticky top-0 z-20 mx-3 mt-3 flex items-center justify-between px-4 py-3 md:hidden">
-            <div className="flex items-center gap-2">
-              <div className="clay flex h-8 w-8 shrink-0 items-center justify-center">
-                <ShieldCheck className="h-4 w-4 text-foreground/70" />
-              </div>
-              <span className="font-display text-sm font-bold text-foreground">{activeDef.label}</span>
-            </div>
-            <button
-              onClick={() => setDrawerOpen(true)}
-              className="clay-btn-ghost grid h-9 w-9 place-items-center"
-              aria-label="Open menu"
-            >
-              <Menu className="h-4.5 w-4.5" />
-            </button>
-          </header>
-
-          {drawerOpen && (
-            <div className="fixed inset-0 z-40 flex md:hidden">
-              <div className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
-              <div className="clay relative flex h-full w-[82%] max-w-xs flex-col rounded-l-none rounded-r-3xl py-5">
-                <div className="mb-2 flex items-center justify-between px-4">
-                  <span className="font-display text-sm font-bold text-foreground">Admin Center</span>
-                  <button onClick={() => setDrawerOpen(false)} className="text-foreground/40 hover:text-foreground/70">
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-                <SidebarContent
-                  activeModule={activeModule}
-                  onSelect={setActiveModule}
-                  onSignOut={handleSignOut}
-                  adminEmail={adminEmail}
-                  compactHeader
-                />
-              </div>
-            </div>
-          )}
-
-          <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
-            <div className="mx-auto max-w-5xl">
-              <ModuleRouter activeModule={activeModule} adminUser={adminUser} ticketId={ticketId} onNavigate={(k) => setActiveModule(k as ModuleKey)} />
-            </div>
-          </main>
+    <AdminWorkspace key={adminUser.uid} uid={adminUser.uid} name={adminUser.displayName ?? undefined} warm={warmTool} active={activeModule} email={adminUser.email ?? undefined} signOut={handleSignOut} select={setActiveModule}>
+      <CatchBoundary getResetKey={() => activeModule} errorComponent={() => (
+        <div className="admin-panel p-5" role="alert">
+          <h1 className="font-semibold">This tool couldn’t open</h1>
+          <p className="my-3 text-sm text-slate-600">Reload this page or choose another tool from the menu.</p>
+          <button className="admin-control" onClick={() => window.location.reload()}>Reload page</button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function SidebarContent({
-  activeModule,
-  onSelect,
-  onSignOut,
-  adminEmail,
-  compactHeader,
-}: {
-  activeModule: ModuleKey;
-  onSelect: (key: ModuleKey) => void;
-  onSignOut: () => void;
-  adminEmail?: string;
-  compactHeader?: boolean;
-}) {
-  return (
-    <>
-      {!compactHeader && (
-        <div className="mb-4 flex items-center gap-2 px-3">
-          <div className="clay flex h-9 w-9 shrink-0 items-center justify-center">
-            <ShieldCheck className="h-4 w-4 text-foreground/70" />
-          </div>
-          <span className="truncate font-display text-sm font-bold tracking-tight text-foreground">Admin Center</span>
-        </div>
-      )}
-
-      <nav className="flex-1 space-y-4 overflow-y-auto px-3">
-        {MODULE_GROUPS.map((group) => (
-          <div key={group.label}>
-            <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.15em] text-foreground/35">
-              {group.label}
-            </p>
-            <div className="space-y-1">
-              {group.items.map((m) => {
-                const Icon = m.icon;
-                const active = activeModule === m.key;
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => onSelect(m.key)}
-                    className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                      active ? "clay-btn text-white" : "text-foreground/70 hover:bg-foreground/5"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{m.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
-
-      <div className="mt-4 space-y-1 border-t border-foreground/5 px-3 pt-4">
-        {adminEmail && (
-          <p className="truncate px-3 text-xs text-foreground/40" title={adminEmail}>
-            {adminEmail}
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold text-foreground/60 transition-colors duration-200 hover:bg-foreground/5"
-        >
-          <LogOut className="h-4 w-4 shrink-0" />
-          Sign out
-        </button>
-      </div>
-    </>
+      )}>
+      <Activity mode={activeModule === "overview" ? "visible" : "hidden"}>
+        <OverviewModule adminUser={adminUser} warm={warmTool} />
+      </Activity>
+      <Suspense key={[activeModule.startsWith("ncert") ? "ncert" : activeModule,bundleId,testId].join("/")} fallback={<div role="status" className="space-y-5">
+        <h1>Opening {toolFor(activeModule).label}…</h1>
+        <div className="ed-skeleton h-28" /><div className="ed-skeleton h-48" />
+      </div>}>
+        <ModuleRouter activeModule={activeModule} adminUser={adminUser} ticketId={ticketId} bundleId={bundleId} testId={testId}
+          onNavigate={key => { if (isModuleKey(key)) setActiveModule(key); }} />
+      </Suspense>
+      </CatchBoundary>
+    </AdminWorkspace>
   );
 }
 
 function ModuleRouter({
   activeModule,
   adminUser,
-  ticketId,
+  ticketId, bundleId, testId,
   onNavigate,
 }: {
   activeModule: ModuleKey;
   adminUser: { getIdToken: () => Promise<string> };
-  ticketId?: string;
+  ticketId?: string; bundleId?: string; testId?: string;
   onNavigate?: (tab: string) => void;
 }) {
   switch (activeModule) {
     case "overview":
-      return <OverviewModule adminUser={adminUser} />;
+      return null; // Activity preserves chart choices and data between visits.
+    case "revenue":
+      return <RevenueModule adminUser={adminUser} />;
+    case "ncert":
+    case "ncertChapter":
+    case "ncertManage":
+    case "ncertAccess":
+      return <NcertLineByLineModule mode={activeModule} adminUser={adminUser} />;
     case "bundles":
       return <BundleCreationModule adminUser={adminUser} />;
     case "bundleManage":
       return <BundleManagementModule adminUser={adminUser} />;
     case "testCore":
-      return <TestCoreModule adminUser={adminUser} />;
+      return <TestCoreModule adminUser={adminUser} initialBundle={bundleId} />;
     case "questions":
-      return <QuestionIngestionModule adminUser={adminUser} />;
+      return <QuestionIngestionModule adminUser={adminUser} initialBundle={bundleId} initialTest={testId} />;
     case "neetAnalytics":
       return <NeetAnalyticsModule adminUser={adminUser} />;
     case "inspector":
@@ -439,11 +297,19 @@ function ModuleRouter({
     case "internTrials":
       return <InternTrialModule adminUser={adminUser} />;
     case "tickets":
-      return <TicketsModule adminUser={adminUser} initialTicketId={ticketId} />;
+      return <StudentTicketsPanel adminUser={adminUser} initialTicketId={ticketId} />;
+    case "mentorTickets":
+      return <MentorTicketsPanel adminUser={adminUser} />;
+    case "promoterTickets":
+      return <PromoterTicketsPanel adminUser={adminUser} />;
+    case "callbacks":
+      return <CallbackRequestsPanel adminUser={adminUser} />;
     case "dangerZone":
       return <DangerZoneModule adminUser={adminUser} />;
-    default:
-      return null;
+    default: {
+      const missing: never = activeModule;
+      throw new Error("Unknown admin tool " + missing);
+    }
   }
 }
 
@@ -497,6 +363,7 @@ function FilterChip({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
         active ? "clay-btn text-white" : "clay-chip text-foreground/70 hover:bg-foreground/5"
@@ -507,34 +374,14 @@ function FilterChip({
   );
 }
 
-// ─── Module: Overview ────────────────────────────────────────────────────────
-type RecentPurchase = {
-  studentName: string;
-  itemTitle: string;
-  itemType: "bundle" | "mentorship";
-  amount: number;
-  purchasedAt: string | null;
-};
-type Analytics = {
-  totalStudents: number;
-  totalRevenue: number;
-  monthlyRevenue: number;
-  totalPurchases: number;
-  mockTestsTaken: number;
-  /** The free, no-signup CBT demos (landing page + /simulator/live). Anonymous by
-   * design, so this is a site-wide count only — it can't be tied to a student. */
-  demoTestsTaken: number;
-  recentPurchases: RecentPurchase[];
-  topBundles: { title: string; revenue: number; purchaseCount: number }[];
-};
-
+// ─── Sales ledger ────────────────────────────────────────────────────────────
 type PurchaseLedgerRow = {
   id: string;
   uid: string;
   studentName: string;
   studentEmail: string | null;
   studentMobile: string | null;
-  itemType: "bundle" | "mentorship";
+  itemType: "bundle" | "mentorship" | "mentorTest";
   itemId: string;
   itemTitle: string;
   amount: number;
@@ -549,7 +396,7 @@ type PurchaseLedgerRow = {
 
 type TopRevenueItem = {
   itemId: string;
-  itemType: "bundle" | "mentorship";
+  itemType: "bundle" | "mentorship" | "mentorTest";
   title: string;
   mentorName: string | null;
   revenue: number;
@@ -593,31 +440,19 @@ function downloadCsv(filename: string, csv: string) {
 }
 
 function csvCell(value: string | number) {
-  const str = String(value);
-  return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  const raw = String(value);
+  const str = typeof value === "string" && /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
+  return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
-function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+function RevenueModule({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
+  const [kind, setKind] = useState<"all" | PurchaseLedgerRow["itemType"]>("all");
   const [ledger, setLedger] = useState<PurchaseLedgerRow[] | null>(null);
   const [ledgerStatus, setLedgerStatus] = useState<"loading" | "ready" | "error">("loading");
 
   const [recentQuery, setRecentQuery] = useState("");
   const [recentVisible, setRecentVisible] = useState(RECENT_PAGE_SIZE);
   const [selectedPurchase, setSelectedPurchase] = useState<PurchaseLedgerRow | null>(null);
-
-  async function load() {
-    setStatus("loading");
-    try {
-      const token = await adminUser.getIdToken();
-      const data = await getAdminAnalytics({ data: { token } });
-      setAnalytics(data as unknown as Analytics);
-      setStatus("ready");
-    } catch {
-      setStatus("error");
-    }
-  }
 
   async function loadLedger() {
     setLedgerStatus("loading");
@@ -632,22 +467,20 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
   }
 
   useEffect(() => {
-    load();
     loadLedger();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const filteredRecent = useMemo(() => {
     if (!ledger) return [];
-    return ledger.filter((r) => purchaseMatchesQuery(r, recentQuery));
-  }, [ledger, recentQuery]);
+    return ledger.filter((r) => (kind === "all" || r.itemType === kind) && purchaseMatchesQuery(r, recentQuery));
+  }, [ledger, recentQuery, kind]);
 
   const visibleRecent = filteredRecent.slice(0, recentVisible);
 
   const topRevenueItems: TopRevenueItem[] = useMemo(() => {
-    if (!ledger) return [];
     const byItem = new Map<string, TopRevenueItem>();
-    for (const r of ledger) {
+    for (const r of filteredRecent) {
       const key = `${r.itemType}:${r.itemId}`;
       const entry = byItem.get(key) ?? {
         itemId: r.itemId,
@@ -669,10 +502,10 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
     return Array.from(byItem.values())
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5);
-  }, [ledger]);
+  }, [filteredRecent]);
 
   function handleDownloadRevenueCsv() {
-    if (!ledger || ledger.length === 0) return;
+    if (filteredRecent.length === 0) return;
 
     const lines: string[] = [];
     lines.push(
@@ -680,7 +513,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
         .map(csvCell)
         .join(","),
     );
-    for (const r of ledger) {
+    for (const r of filteredRecent) {
       lines.push(
         [
           formatDate(r.purchasedAt),
@@ -699,10 +532,10 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
       );
     }
 
-    const totalPlatform = ledger.reduce((sum, r) => sum + r.platformAmount, 0);
-    const totalGross = ledger.reduce((sum, r) => sum + r.amount, 0);
+    const totalPlatform = filteredRecent.reduce((sum, r) => sum + r.platformAmount, 0);
+    const totalGross = filteredRecent.reduce((sum, r) => sum + r.amount, 0);
     const netByMentor = new Map<string, number>();
-    for (const r of ledger) {
+    for (const r of filteredRecent) {
       if (!r.mentorName) continue;
       netByMentor.set(r.mentorName, (netByMentor.get(r.mentorName) ?? 0) + r.mentorNetAmount);
     }
@@ -728,92 +561,53 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
     downloadCsv(`edurack-revenue-${new Date().toISOString().slice(0, 10)}.csv`, lines.join("\n"));
   }
 
-  if (status === "error") {
-    return (
-      <div>
-        <ModuleHeader title="Executive Analytics" subtitle="Platform-wide numbers at a glance." />
-        <div className="clay p-5">
-          <ErrorState message="Couldn't load analytics. Check your connection and try again." onRetry={load} />
-        </div>
-      </div>
-    );
-  }
-
-  const loading = status === "loading";
+  const summary = filteredRecent.reduce((totals, row) => ({
+    gross: totals.gross + row.amount,
+    platform: totals.platform + row.platformAmount,
+    mentors: totals.mentors + row.mentorNetAmount,
+  }), { gross: 0, platform: 0, mentors: 0 });
 
   return (
     <div>
-      <ModuleHeader title="Executive Analytics" subtitle="Platform-wide numbers at a glance." />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard
-          icon={Users2}
-          accent="sky"
-          label="Total Students"
-          loading={loading}
-          value={analytics ? analytics.totalStudents.toLocaleString() : "—"}
-        />
-        <button
-          type="button"
-          onClick={handleDownloadRevenueCsv}
-          disabled={!ledger || ledger.length === 0}
-          className="text-left disabled:cursor-not-allowed disabled:opacity-60"
-          title="Click to download the full revenue CSV"
-        >
-          <MetricCard
-            icon={IndianRupee}
-            accent="mint"
-            label="Total Revenue (click to export CSV)"
-            loading={loading}
-            value={analytics ? currency.format(analytics.totalRevenue) : "—"}
-            sub={analytics ? `${currency.format(analytics.monthlyRevenue)} this month` : undefined}
-          />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-bold">Revenue</h1>
+          <p className="mt-1 text-sm text-slate-600">Purchases include free claims. Totals and exports follow your filters.</p>
+        </div>
+        <button type="button" className="admin-control" onClick={handleDownloadRevenueCsv}
+          disabled={ledgerStatus !== "ready" || !filteredRecent.length}>
+          <Download size={16} />Export CSV ({filteredRecent.length})
         </button>
-        <MetricCard
-          icon={ClipboardCheck  as any}
-          accent="coral"
-          label="Mock Tests Taken"
-          loading={loading}
-          value={analytics ? analytics.mockTestsTaken.toLocaleString() : "—"}
-        />
-        <MetricCard
-          icon={ShoppingBag}
-          accent="teal"
-          label="Total Purchases"
-          loading={loading}
-          value={analytics ? analytics.totalPurchases.toLocaleString() : "—"}
-        />
-        <MetricCard
-          icon={FlaskConical as any}
-          accent="coral"
-          label="Demo Tests Taken"
-          loading={loading}
-          value={analytics ? analytics.demoTestsTaken.toLocaleString() : "—"}
-          sub="Anonymous — landing + /simulator/live"
-        />
       </div>
-
-      <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input type="search" aria-label="Search purchases" value={recentQuery}
+            onChange={e => { setRecentQuery(e.target.value); setRecentVisible(RECENT_PAGE_SIZE); }}
+            placeholder="Student, item, mentor or payment ID" className="clay-inset h-11 w-full pl-10 pr-3 text-sm" />
+        </div>
+        <select aria-label="Purchase type" className="clay-inset h-11 px-3 text-sm" value={kind}
+          onChange={e => { setKind(e.target.value as typeof kind); setRecentVisible(RECENT_PAGE_SIZE); }}>
+          <option value="all">All products</option>
+          <option value="bundle">Test bundles</option>
+          <option value="mentorship">Mentorships</option>
+          <option value="mentorTest">Mentor tests</option>
+        </select>
+        {(kind !== "all" || recentQuery) && <button className="admin-control" onClick={() => {
+          setKind("all"); setRecentQuery(""); setRecentVisible(RECENT_PAGE_SIZE);
+        }}>Reset</button>}
+      </div>
+      {ledgerStatus === "ready" && <div className="grid gap-3 sm:grid-cols-3">
+        {([["Gross revenue", summary.gross], ["Edurack share", summary.platform], ["Mentor share", summary.mentors]] as const).map(([name, amount]) =>
+          <section key={name} className="admin-panel flex flex-wrap items-center justify-between gap-2 p-4 sm:block">
+            <h2 className="text-sm font-medium text-slate-600">{name}</h2>
+            <p className="text-xl font-bold tracking-tight sm:mt-2">{currency.format(amount)}</p>
+          </section>)}
+      </div>}
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
         {/* Recent purchases feed — searchable, paginated, click for full detail */}
         <div className="clay p-5 sm:p-6">
-          <div className="mb-3 flex items-center gap-2">
-            <Wallet className="h-4 w-4 text-foreground/60" />
-            <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">Recent purchases</h2>
-          </div>
-
-          <div className="relative mb-3">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/30" />
-            <input
-              value={recentQuery}
-              onChange={(e) => {
-                setRecentQuery(e.target.value);
-                setRecentVisible(RECENT_PAGE_SIZE);
-              }}
-              placeholder="Search name, email, mobile, item, mentor, amount, payment ID…"
-              className="clay-inset w-full rounded-2xl py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-foreground/40 focus:outline-none"
-            />
-          </div>
-
+          <h2 className="admin-heading mb-3" aria-live="polite">Purchases {ledgerStatus === "ready" && `(${filteredRecent.length})`}</h2>
           {ledgerStatus === "loading" ? (
             <div className="space-y-2">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -823,7 +617,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
           ) : ledgerStatus === "error" ? (
             <ErrorState message="Couldn't load purchases." onRetry={loadLedger} />
           ) : filteredRecent.length === 0 ? (
-            <EmptyState message={recentQuery ? "No purchases match your search." : "No purchases yet."} />
+            <EmptyState message={(recentQuery || kind !== "all") ? "No purchases match these filters." : "No purchases yet."} />
           ) : (
             <>
               <ul className="space-y-2">
@@ -861,20 +655,17 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
 
         {/* Top revenue items — bundles (100% platform) vs mentorship batches (split) */}
         <div className="clay p-5 sm:p-6">
-          <div className="mb-4 flex items-center gap-2">
-            <Layers3 className="h-4 w-4 text-foreground/60" />
-            <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">
-              Top items by revenue
-            </h2>
-          </div>
+          <h2 className="admin-heading mb-3">Top items by revenue</h2>
           {ledgerStatus === "loading" ? (
             <div className="space-y-2">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="clay-inset h-20 animate-pulse rounded-2xl bg-foreground/5" />
               ))}
             </div>
+          ) : ledgerStatus === "error" ? (
+            <p className="text-sm text-slate-600">Rankings unavailable until purchases load.</p>
           ) : topRevenueItems.length === 0 ? (
-            <EmptyState message="No sales yet." />
+            <EmptyState message="No sales to show." />
           ) : (
             <ul className="space-y-2">
               {topRevenueItems.map((b) => {
@@ -889,7 +680,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
                     </div>
                     <p className="text-xs text-foreground/50">
                       {b.purchaseCount} purchase{b.purchaseCount !== 1 ? "s" : ""}
-                      {b.itemType === "mentorship" && b.mentorName ? ` · Mentor: ${b.mentorName}` : " · Test series"}
+                      {b.itemType === "bundle" ? " · Test bundle" : " · " + (b.mentorName || "Unassigned mentor")}
                       {b.promotionPercent != null ? ` · Promo boost: ${b.promotionPercent}% (configured)` : ""}
                     </p>
                     <div className="clay-inset mt-2 flex h-2 overflow-hidden rounded-full">
@@ -898,7 +689,7 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[11px] text-foreground/50">
                       <span>Edurack: {currency.format(b.platformAmount)} ({platformPct}%)</span>
-                      {b.itemType === "mentorship" && (
+                      {b.itemType !== "bundle" && (
                         <span>Mentor: {currency.format(b.mentorNetAmount)} ({100 - platformPct}%)</span>
                       )}
                     </div>
@@ -919,27 +710,14 @@ function OverviewModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
 
 function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerRow; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="clay relative flex h-full w-full max-w-md flex-col overflow-y-auto rounded-l-3xl rounded-r-none p-5 sm:p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <button
-            onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-semibold text-foreground/60 hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Close
-          </button>
-          <button onClick={onClose} className="text-foreground/40 hover:text-foreground/70 sm:hidden">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
+    <Sheet open onOpenChange={open => { if (!open) onClose(); }}>
+      <SheetContent aria-describedby={undefined} className="w-full max-w-md overflow-y-auto bg-white p-5 [overflow-wrap:anywhere] sm:p-6">
+        <SheetTitle className="mb-5">Purchase details</SheetTitle>
         <div className="space-y-4">
           <div className="clay-inset p-4">
             <p className="font-display text-lg font-bold text-foreground">{purchase.itemTitle}</p>
             <p className="mt-1 text-xs uppercase tracking-wide text-foreground/40">
-              {purchase.itemType === "bundle" ? "Test series bundle" : "Mentorship batch"}
+              {purchase.itemType === "bundle" ? "Test series bundle" : purchase.itemType === "mentorTest" ? "Mentor test" : "Mentorship batch"}
             </p>
             <p className="mt-3 text-2xl font-bold text-foreground">{currency.format(purchase.amount)}</p>
             <p className="text-xs text-foreground/50">{formatDateTime(purchase.purchasedAt)}</p>
@@ -967,7 +745,7 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
               <li>
                 Edurack earned: <strong className="text-foreground">{currency.format(purchase.platformAmount)}</strong>
               </li>
-              {purchase.itemType === "mentorship" && (
+              {purchase.itemType !== "bundle" && (
                 <>
                   <li>
                     Mentor: <strong className="text-foreground">{purchase.mentorName ?? "Unassigned"}</strong>
@@ -975,12 +753,12 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
                   <li>
                     Mentor net earned: <strong className="text-foreground">{currency.format(purchase.mentorNetAmount)}</strong>
                   </li>
-                  <li>
+                  {purchase.itemType === "mentorship" && <li>
                     Promotion boost rate:{" "}
                     <strong className="text-foreground">
                       {purchase.promotionPercent != null ? `${purchase.promotionPercent}% (configured on batch)` : "—"}
                     </strong>
-                  </li>
+                  </li>}
                 </>
               )}
             </ul>
@@ -1000,52 +778,11 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
             </ul>
           </DrawerSection>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
-function MetricCard({
-  label,
-  value,
-  sub,
-  icon: Icon,
-  accent,
-  loading,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  icon: typeof Users2;
-  accent: "sky" | "teal" | "mint" | "coral";
-  loading?: boolean;
-}) {
-  const accentVar = {
-    sky: "var(--sky-soft)",
-    teal: "var(--teal-soft)",
-    mint: "var(--mint-soft)",
-    coral: "var(--coral-soft)",
-  }[accent];
-
-  return (
-    <div className="clay p-5 transition-transform duration-300 hover:border-primary/60">
-      <div
-        className="clay-inset mb-3 flex h-10 w-10 items-center justify-center rounded-2xl"
-        style={{ background: accentVar }}
-      >
-        <Icon className="h-5 w-5 text-foreground/60" />
-      </div>
-      {loading ? (
-        <div className="h-8 w-20 animate-pulse rounded-full bg-foreground/10" />
-      ) : (
-        <p className="font-display text-2xl font-bold tracking-tight text-foreground">{value}</p>
-      )}
-      <p className="mt-1 text-xs font-medium text-foreground/60">{label}</p>
-      {sub && !loading && <p className="mt-0.5 text-[11px] text-foreground/40">{sub}</p>}
-    </div>
-  );
-
-}
 // ─── Module: Student Directory (with 360° profile drawer) ──────────────────
 type StudentRow = {
   uid: string;
@@ -1182,7 +919,7 @@ function StudentProfileDrawer({
   }
 
   function goToTicket(ticketId: string) {
-    navigate({ to: "/admin/dashboard", search: { tab: "tickets", ticketId }, replace: true });
+    navigate({ to: "/admin/dashboard", search: { tab: "tickets", ticketId } });
   }
 
   return (
@@ -1506,6 +1243,8 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
   const [students, setStudents] = useState<StudentRow[] | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [exam, setExam] = useState("");
   const [openUid, setOpenUid] = useState<string | null>(null);
 
   async function load() {
@@ -1528,13 +1267,16 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
   const filtered = useMemo(() => {
     if (!students) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => s.fullName?.toLowerCase().includes(q) || s.email?.toLowerCase().includes(q));
-  }, [students, query]);
+    return students.filter(s => (!exam || s.targetExam === exam) &&
+      (!q || [s.fullName, s.uid, s.email, s.track, s.targetExam].join(" ").toLowerCase().includes(q)));
+  }, [students, query, exam]);
 
+  const exams = [...new Set(students?.map(s => s.targetExam).filter(Boolean))].sort();
+  const pageSize = 25;
+  const rows = filtered.slice(page * pageSize, (page + 1) * pageSize);
   return (
     <div>
-      <ModuleHeader title="Student Directory" subtitle="Every onboarded student — tap a row for the full 360° view." />
+      <ModuleHeader title="Students" subtitle="Open a profile to review practice, purchases, tickets and devices." />
 
       <div className="clay p-5 sm:p-6">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1542,11 +1284,16 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/30" />
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name or email…"
+              onChange={(e) => { setPage(0); setQuery(e.target.value); }}
+              type="search" aria-label="Search students" placeholder="Name, email, UID, track or exam"
               className="clay-inset w-full rounded-2xl py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-foreground/40 focus:outline-none"
             />
           </div>
+          <select aria-label="Filter by target exam" className="clay-inset min-h-11 px-3 text-sm sm:ml-auto"
+            value={exam} onChange={e => { setPage(0); setExam(e.target.value); }}>
+            <option value="">All exams</option>
+            {exams.map(e => <option key={e} value={e}>{e}</option>)}
+          </select>
           {students && (
             <span className="shrink-0 text-xs text-foreground/50">
               {filtered.length} of {students.length} students
@@ -1565,7 +1312,10 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
         ) : students!.length === 0 ? (
           <EmptyState message="No students yet." />
         ) : filtered.length === 0 ? (
-          <EmptyState message="No students match your search." />
+          <div className="text-center">
+            <EmptyState message="No students match your search." />
+            <button className="admin-control" onClick={()=>{setPage(0);setQuery("");setExam("")}}>Clear search and filters</button>
+          </div>
         ) : (
           <>
             <div className="hidden overflow-x-auto sm:block">
@@ -1580,7 +1330,7 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((s) => (
+                  {rows.map((s) => (
                     <tr key={s.uid} className="clay-inset transition-colors duration-200 hover:bg-foreground/5">
                       <td className="max-w-[220px] rounded-l-2xl px-3 py-3">
                         <p className="truncate font-medium text-foreground">{s.fullName || "—"}</p>
@@ -1605,7 +1355,7 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
             </div>
 
             <ul className="space-y-2 sm:hidden">
-              {filtered.map((s) => (
+              {rows.map((s) => (
                 <li key={s.uid} className="clay-inset px-4 py-3">
                   <p className="truncate text-sm font-semibold text-foreground">{s.fullName || "—"}</p>
                   <p className="truncate text-xs text-foreground/50">{s.email}</p>
@@ -1623,6 +1373,11 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
                 </li>
               ))}
             </ul>
+            {filtered.length > pageSize && <nav aria-label="Student pages" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <button className="admin-control" disabled={!page} onClick={() => { setPage(page - 1); window.scrollTo(0, 0); }}>Previous</button>
+              <span aria-live="polite">Page {page + 1} of {Math.ceil(filtered.length / pageSize)}</span>
+              <button className="admin-control" disabled={(page + 1) * pageSize >= filtered.length} onClick={() => { setPage(page + 1); window.scrollTo(0, 0); }}>Next</button>
+            </nav>}
           </>
         )}
       </div>
@@ -3025,45 +2780,6 @@ type CallbackRequest = {
 
 type SourceFilter = "all" | "platform" | "bundle" | "mentorship";
 type StatusFilter = "all" | "open" | "resolved";
-type TicketTab = "students" | "mentors" | "promoters" | "callbacks";
-
-function TicketsModule({
-  adminUser,
-  initialTicketId,
-}: {
-  adminUser: { getIdToken: () => Promise<string> };
-  initialTicketId?: string;
-}) {
-  const [tab, setTab] = useState<TicketTab>("students");
-
-  return (
-    <div>
-      <ModuleHeader title="Support Tickets" subtitle="Everything students, mentors, and promoters have raised, plus callback requests." />
-
-      <div className="mb-5 flex flex-wrap gap-2">
-        <FilterChip active={tab === "students"} onClick={() => setTab("students")}>
-          Student Tickets
-        </FilterChip>
-        <FilterChip active={tab === "mentors"} onClick={() => setTab("mentors")}>
-          Mentor Tickets
-        </FilterChip>
-        <FilterChip active={tab === "promoters"} onClick={() => setTab("promoters")}>
-          Promoter Tickets
-        </FilterChip>
-        <FilterChip active={tab === "callbacks"} onClick={() => setTab("callbacks")}>
-          Call Back Requests
-        </FilterChip>
-      </div>
-
-      {tab === "students" && <StudentTicketsPanel adminUser={adminUser} initialTicketId={initialTicketId} />}
-      {tab === "mentors" && <MentorTicketsPanel adminUser={adminUser} />}
-      {tab === "promoters" && <PromoterTicketsPanel adminUser={adminUser} />}
-      {tab === "callbacks" && <CallbackRequestsPanel adminUser={adminUser} />}
-    </div>
-  );
-}
-
-// ─── A) Student tickets (unchanged behavior, just extracted into its own panel) ──
 function StudentTicketsPanel({
   adminUser,
   initialTicketId,
@@ -3075,7 +2791,7 @@ function StudentTicketsPanel({
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialTicketId ? "all" : "open");
   const [highlightedId, setHighlightedId] = useState<string | null>(initialTicketId ?? null);
   const ticketRefs = useRef<Record<string, HTMLLIElement | null>>({});
 
@@ -3114,7 +2830,7 @@ function StudentTicketsPanel({
     const q = query.trim().toLowerCase();
     return tickets.filter((t) => {
       if (sourceFilter !== "all" && t.source.type !== sourceFilter) return false;
-      if (statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (statusFilter !== "all" && (statusFilter === "resolved") !== (t.status === "resolved")) return false;
       if (q && !(t.studentName.toLowerCase().includes(q) || t.subject.toLowerCase().includes(q))) return false;
       return true;
     });
@@ -3124,6 +2840,7 @@ function StudentTicketsPanel({
 
   return (
     <div>
+      <h1 className="mb-5 font-bold">Student tickets</h1>
       {tickets && openCount > 0 && (
         <div className="clay-inset mb-4 flex items-center gap-2 rounded-2xl bg-[var(--coral-soft)]/30 px-4 py-3 text-sm text-foreground/70">
           <MessageSquareText className="h-4 w-4 shrink-0" />
@@ -3323,6 +3040,7 @@ function AdminTicketCard({
 function MentorTicketsPanel({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
   const [tickets, setTickets] = useState<AdminMentorTicket[] | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [openOnly,setOpenOnly]=useState(true);
   const [query, setQuery] = useState("");
 
   async function load() {
@@ -3345,14 +3063,16 @@ function MentorTicketsPanel({ adminUser }: { adminUser: { getIdToken: () => Prom
   const filtered = useMemo(() => {
     if (!tickets) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return tickets;
-    return tickets.filter((t) => t.mentorName.toLowerCase().includes(q) || t.category.toLowerCase().includes(q));
-  }, [tickets, query]);
+    const visible = openOnly ? tickets.filter(t=>t.status!=="Resolved") : tickets;
+    if (!q) return visible;
+    return visible.filter((t) => t.mentorName.toLowerCase().includes(q) || t.category.toLowerCase().includes(q));
+  }, [tickets, query, openOnly]);
 
   const openCount = tickets?.filter((t) => t.status !== "Resolved").length ?? 0;
 
   return (
     <div>
+      <h1 className="mb-5 font-bold">Mentor tickets</h1>
       {tickets && openCount > 0 && (
         <div className="clay-inset mb-4 flex items-center gap-2 rounded-2xl bg-[var(--coral-soft)]/30 px-4 py-3 text-sm text-foreground/70">
           <MessageSquareText className="h-4 w-4 shrink-0" />
@@ -3372,6 +3092,10 @@ function MentorTicketsPanel({ adminUser }: { adminUser: { getIdToken: () => Prom
           />
         </div>
 
+        <div className="mb-4 flex gap-2">
+          <FilterChip active={openOnly} onClick={()=>setOpenOnly(true)}>Unresolved</FilterChip>
+          <FilterChip active={!openOnly} onClick={()=>setOpenOnly(false)}>All tickets</FilterChip>
+        </div>
         {status === "loading" ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -3517,6 +3241,7 @@ function MentorTicketCard({
 function PromoterTicketsPanel({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
   const [tickets, setTickets] = useState<AdminPromoterTicket[] | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [openOnly,setOpenOnly]=useState(true);
   const [query, setQuery] = useState("");
 
   async function load() {
@@ -3539,16 +3264,18 @@ function PromoterTicketsPanel({ adminUser }: { adminUser: { getIdToken: () => Pr
   const filtered = useMemo(() => {
     if (!tickets) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return tickets;
-    return tickets.filter(
+    const visible = openOnly ? tickets.filter(t=>t.status!=="resolved") : tickets;
+    if (!q) return visible;
+    return visible.filter(
       (t) => t.promoterName.toLowerCase().includes(q) || t.subject.toLowerCase().includes(q) || t.category.toLowerCase().includes(q),
     );
-  }, [tickets, query]);
+  }, [tickets, query, openOnly]);
 
   const openCount = tickets?.filter((t) => t.status !== "resolved").length ?? 0;
 
   return (
     <div>
+      <h1 className="mb-5 font-bold">Promoter tickets</h1>
       {tickets && openCount > 0 && (
         <div className="clay-inset mb-4 flex items-center gap-2 rounded-2xl bg-[var(--coral-soft)]/30 px-4 py-3 text-sm text-foreground/70">
           <MessageSquareText className="h-4 w-4 shrink-0" />
@@ -3568,6 +3295,10 @@ function PromoterTicketsPanel({ adminUser }: { adminUser: { getIdToken: () => Pr
           />
         </div>
 
+        <div className="mb-4 flex gap-2">
+          <FilterChip active={openOnly} onClick={()=>setOpenOnly(true)}>Unresolved</FilterChip>
+          <FilterChip active={!openOnly} onClick={()=>setOpenOnly(false)}>All tickets</FilterChip>
+        </div>
         {status === "loading" ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -3761,6 +3492,7 @@ function CallbackRequestsPanel({ adminUser }: { adminUser: { getIdToken: () => P
 
   return (
     <div>
+      <h1 className="mb-5 font-bold">Callback requests</h1>
       {requests && pendingCount > 0 && (
         <div className="clay-inset mb-4 flex items-center gap-2 rounded-2xl bg-[var(--sky-soft)]/50 px-4 py-3 text-sm text-foreground/70">
           <PhoneCall className="h-4 w-4 shrink-0" />
@@ -4008,30 +3740,35 @@ function ConfirmDeleteDialog({
 }) {
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const matches = typed.trim() === label.trim();
+  const [error, setError] = useState("");
+  const matches = typed.trim().length > 0 && typed.trim() === label.trim();
 
   async function handleConfirm() {
-    if (!matches) return;
+    if (!matches || deleting) return;
     setDeleting(true);
+    setError("");
     try {
       await onConfirm();
+    } catch {
+      setError("Couldn’t confirm deletion. Close this dialog and refresh the list before trying again.");
+      setTyped("");
     } finally {
       setDeleting(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onCancel}>
-      <div className="clay w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+    <AlertDialog open onOpenChange={open => { if (!open && !deleting) onCancel(); }}>
+      <AlertDialogContent className="max-h-[90dvh] w-[92vw] max-w-md overflow-y-auto rounded-2xl bg-white p-6 [overflow-wrap:anywhere]">
         <div className="mb-4 flex items-center gap-2">
           <div className="clay-inset grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[var(--coral-soft)]/40">
             <AlertCircle className="h-5 w-5 text-foreground/70" />
           </div>
           <div>
-            <h3 className="font-display text-base font-bold text-foreground">
+            <AlertDialogTitle className="font-display text-base font-bold text-foreground">
               Delete this {kind === "bundle" ? "bundle" : "test series"}?
-            </h3>
-            <p className="text-xs text-foreground/50">This action is permanent and cannot be undone.</p>
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm text-slate-600">This action is permanent and cannot be undone.</AlertDialogDescription>
           </div>
         </div>
 
@@ -4039,30 +3776,27 @@ function ConfirmDeleteDialog({
           Type <strong className="text-foreground">{label}</strong> below to confirm.
         </p>
         <input
-          autoFocus
+          aria-label="Type the item name to confirm"
+          disabled={deleting || !!error}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           placeholder={label}
           className="clay-inset w-full rounded-2xl px-4 py-2.5 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none"
         />
 
-        <div className="mt-5 flex gap-2">
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <AlertDialogCancel className="mt-0 min-h-11" disabled={deleting}>Cancel</AlertDialogCancel>
           <button
             onClick={handleConfirm}
-            disabled={!matches || deleting}
+            disabled={!matches || deleting || !!error}
             className="clay-btn inline-flex items-center gap-1.5 rounded-full bg-destructive! px-5 py-2.5 text-sm font-semibold text-white! transition-transform duration-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
             Delete permanently
           </button>
-          <button
-            onClick={onCancel}
-            className="clay-btn-ghost rounded-full px-5 py-2.5 text-sm font-semibold"
-          >
-            Cancel
-          </button>
         </div>
-      </div>
-    </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

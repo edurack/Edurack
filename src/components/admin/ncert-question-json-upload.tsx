@@ -66,14 +66,14 @@ function parseFile(name: string, text: string): unknown[] {
 }
 
 export function NcertQuestionJsonUpload({
-  adminUser,
+  adminUser, onBusy,
   subject,
   classLevel,
   chapter,
   topics,
   onImported,
 }: {
-  adminUser: AdminUser;
+  adminUser: AdminUser; onBusy?: (value:boolean)=>void;
   subject: string;
   classLevel: NcertClassLevel;
   chapter: string;
@@ -85,6 +85,11 @@ export function NcertQuestionJsonUpload({
   const [fileLabel, setFileLabel] = useState<string | null>(null);
   const [rows, setRows] = useState<unknown[] | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [busy, setBusy] = useState<"checking" | "importing" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ inserted: number; byTopic: { topic: string; count: number; startNo: number; endNo: number }[] } | null>(null);
@@ -113,6 +118,7 @@ export function NcertQuestionJsonUpload({
     setRows(null);
     if (!files || files.length === 0) return;
     const list = Array.from(files);
+    onBusy?.(true); setBusy("checking");
     try {
       if (list.reduce((n, f) => n + f.size, 0) > MAX_BYTES) {
         throw new Error("These files are too large for one upload (limit ≈ 3.5 MB). Split them into smaller batches.");
@@ -124,20 +130,20 @@ export function NcertQuestionJsonUpload({
 
       setFileLabel(list.length === 1 ? list[0].name : `${list.length} files`);
       setRows(all);
-      setBusy("checking");
+
       setPreview(await call(all, true));
     } catch (err) {
       setRows(null);
       setError(err instanceof Error ? err.message : "Could not read that file.");
     } finally {
-      setBusy(null);
+      setBusy(null); if (active.current) onBusy?.(false);
     }
   }
 
   async function handleImport() {
     if (!rows) return;
     setError(null);
-    setBusy("importing");
+    onBusy?.(true); setBusy("importing");
     try {
       const res = await call(rows, false);
       if (!res.ok) {
@@ -150,7 +156,7 @@ export function NcertQuestionJsonUpload({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed — nothing was saved.");
     } finally {
-      setBusy(null);
+      setBusy(null); if (active.current) onBusy?.(false);
     }
   }
 

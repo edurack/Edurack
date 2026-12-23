@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { IconLoader2 as Loader2, IconPlus as Plus, IconX as X, IconFileText as FileText, IconCalendarClock as CalendarClock, IconPencil as Pencil, IconSpeakerphone as Megaphone, IconSearch as Search, IconUpload as Upload } from "@tabler/icons-react";
 import { Package, CalendarX2 } from "lucide-react"; // TODO: no Tabler mapping found yet
@@ -463,7 +464,7 @@ function BundleFieldsForm(s: BundleFieldsState) {
         <div className="mb-4 flex items-center gap-2">
           <CalendarClock className="h-4 w-4 text-foreground/60" />
           <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-foreground/60">
-            Dual timeline trackers
+            Upload and access dates
           </h2>
         </div>
 
@@ -474,13 +475,13 @@ function BundleFieldsForm(s: BundleFieldsState) {
             </span>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <input
-                type="date"
+                type="date" aria-label="First day for adding tests"
                 value={s.uploadWindowStart}
                 onChange={(e) => s.setUploadWindowStart(e.target.value)}
                 className={inputClass}
               />
               <input
-                type="date"
+                type="date" aria-label="Last day for adding tests"
                 value={s.uploadWindowEnd}
                 onChange={(e) => s.setUploadWindowEnd(e.target.value)}
                 className={inputClass}
@@ -550,7 +551,7 @@ function validateBundleFields(s: {
   if (!s.title.trim()) return "Enter a bundle title.";
   if (s.exam === "cuet" && !s.domainSubject.trim()) return "Enter the CUET domain subject for this bundle.";
   const cleanFeatures = s.features.map((f) => f.trim()).filter(Boolean);
-  if (cleanFeatures.length < 2) return "Add at least 2 marketing feature pointers.";
+  if (cleanFeatures.length < 2) return "Add at least 2 features.";
 
   if (s.sellingPrice.trim() === "") return "Enter a selling price (0 for a free bundle).";
   const selling = Number(s.sellingPrice);
@@ -590,7 +591,7 @@ export function BundleCreationModule({ adminUser }: { adminUser: AdminUser }) {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [createdId, setCreatedId] = useState("");
 
   function resetForm() {
     setTitle("");
@@ -611,7 +612,7 @@ export function BundleCreationModule({ adminUser }: { adminUser: AdminUser }) {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setSuccess(false);
+    setCreatedId("");
 
     const validationError = validateBundleFields({
       title,
@@ -629,7 +630,7 @@ export function BundleCreationModule({ adminUser }: { adminUser: AdminUser }) {
     setSaving(true);
     try {
       const token = await adminUser.getIdToken();
-      await createBundle({
+      const created = await createBundle({
         data: {
           token,
           bundle: {
@@ -649,7 +650,7 @@ export function BundleCreationModule({ adminUser }: { adminUser: AdminUser }) {
           },
         },
       });
-      setSuccess(true);
+      setCreatedId(created.id);
       resetForm();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the bundle. Try again.");
@@ -661,7 +662,7 @@ export function BundleCreationModule({ adminUser }: { adminUser: AdminUser }) {
   return (
     <div>
       <ModuleHeader
-        title="Test Series Bundle Creator"
+        title="Create a bundle"
         subtitle="Package tests into a sellable bundle with pricing, timelines, and reference documents."
       />
 
@@ -700,10 +701,11 @@ export function BundleCreationModule({ adminUser }: { adminUser: AdminUser }) {
             {error}
           </p>
         )}
-        {success && (
-          <p className="rounded-2xl bg-[var(--mint-soft)]/60 px-4 py-2 text-xs font-medium text-foreground">
-            Bundle created.
-          </p>
+        {createdId && (
+          <div role="status" className="ed-saved">
+            <strong>Bundle created.</strong>
+            <Link to="/admin/dashboard" search={{tab:"testCore", bundleId:createdId}}>Create a test in this bundle →</Link>
+          </div>
         )}
 
         <button
@@ -753,10 +755,14 @@ export function BundleManagementModule({ adminUser }: { adminUser: AdminUser }) 
   return (
     <div>
       <ModuleHeader
-        title="Manage Bundles"
+        title="Manage bundles"
         subtitle="Edit any field, search by name, or send a targeted announcement to a bundle's buyers."
       />
 
+      <nav className="ed-modes" aria-label="Bundle actions">
+        <Link to="/admin/dashboard" search={{tab:"bundles"}}>Create a bundle</Link>
+        <Link to="/admin/dashboard" search={{tab:"inspector"}}>Preview a bundle</Link>
+      </nav>
       <div className="clay mb-4 p-4">
         <div className="relative mb-3">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/30" />

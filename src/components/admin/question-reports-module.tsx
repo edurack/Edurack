@@ -3,7 +3,7 @@
 // The "Question reports" tab in admin.dashboard.tsx. Students flag a PYQ they
 // think is wrong; this is the queue admins work through, most-reported first.
 // Own file per project convention; wired into ModuleRouter like BlogHubModule.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconLoader2 as Loader2 } from "@tabler/icons-react";
 import { SmartContent } from "@/lib/smart-content";
 import { listQuestionReports, resolveQuestionReports } from "@/server-functions/question-reports";
@@ -20,24 +20,29 @@ const FILTERS: { key: Filter; label: string }[] = [
 export function QuestionReportsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<string> } }) {
   const [filter, setFilter] = useState<Filter>("open");
   const [groups, setGroups] = useState<QuestionReportGroup[] | null>(null);
-  const [openTotal, setOpenTotal] = useState(0);
+  const [openTotal, setOpenTotal] = useState<number | null>(null);
+  const request = useRef(0);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const id = ++request.current;
+    setError(null);
     try {
       const token = await adminUser.getIdToken();
       const res = await listQuestionReports({ data: { token, status: filter } });
+      if (request.current !== id) return;
       setGroups(res.groups);
       setOpenTotal(res.openTotal);
       setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load reports.");
+    } catch {
+      if (request.current === id) { setError("Couldn’t load question reports."); setOpenTotal(null); }
     }
   }, [adminUser, filter]);
 
   useEffect(() => {
     setGroups(null);
     void load();
+    return () => { request.current++; };
   }, [load]);
 
   return (
@@ -45,8 +50,8 @@ export function QuestionReportsModule({ adminUser }: { adminUser: { getIdToken: 
       <div>
         <h2 className="font-display text-xl font-extrabold tracking-tight">Question reports</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Students flag PYQs they think are wrong. A question reported by several students is the most likely to have a bad answer key.
-          <b className="ml-1 text-foreground">{openTotal}</b> open report{openTotal === 1 ? "" : "s"}.
+          Review up to 1,000 recent reports per filter, grouped by question.
+          {openTotal !== null && <span className="ml-1 font-semibold text-foreground">{openTotal} open report{openTotal === 1 ? "" : "s"}.</span>}
         </p>
       </div>
 
@@ -64,7 +69,9 @@ export function QuestionReportsModule({ adminUser }: { adminUser: { getIdToken: 
       </div>
 
       {error ? (
-        <p className="rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">{error}</p>
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+          {error}<button className="admin-control" onClick={() => void load()}>Try again</button>
+        </div>
       ) : groups === null ? (
         <div className="flex justify-center py-12">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -89,13 +96,17 @@ function GroupCard({ g, adminUser, onChanged }: { g: QuestionReportGroup; adminU
   const [busy, setBusy] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
   const q = g.question;
+  const [saveError, setSaveError] = useState(false);
 
   async function act(status: ReportStatus) {
+    setSaveError(false);
     setBusy(true);
     try {
       const token = await adminUser.getIdToken();
       await resolveQuestionReports({ data: { token, questionId: g.questionId, status, adminNote } });
       onChanged();
+    } catch {
+      setSaveError(true);
     } finally {
       setBusy(false);
     }
@@ -114,6 +125,7 @@ function GroupCard({ g, adminUser, onChanged }: { g: QuestionReportGroup; adminU
         ))}
       </div>
 
+      {saveError && <p role="alert" className="mt-3 text-sm text-red-700">Couldn’t confirm this update. Refresh to check the report status.</p>}
       {q ? (
         <div className="mt-3">
           <p className="text-xs text-muted-foreground">

@@ -5,7 +5,7 @@ import { UserRound } from "lucide-react"; // TODO: no Tabler mapping found yet
 import type { User } from "firebase/auth";
 import { signOutUser } from "@/lib/firebase";
 
-export function AppHeader({ user, displayName }: { user: User | null; displayName?: string }) {
+export function AppHeader({ user, displayName, authReturn }: { user: User | null; displayName?: string; authReturn?: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -65,17 +65,17 @@ export function AppHeader({ user, displayName }: { user: User | null; displayNam
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <Link
               to="/auth"
-              search={{ tab: "signin" }}
+              search={{ tab: "signin", redirect: authReturn }}
               className="clay-btn-ghost inline-flex min-h-11 items-center px-4 text-sm sm:px-5"
             >
-              Login
+              Log in
             </Link>
             <Link
               to="/auth"
-              search={{ tab: "signup" }}
+              search={{ tab: "signup", redirect: authReturn }}
               className="clay-btn inline-flex min-h-11 items-center px-4 text-sm sm:px-5"
             >
-              Sign Up
+              Sign up
             </Link>
           </div>
         ) : (
