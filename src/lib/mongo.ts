@@ -20,11 +20,11 @@ async function connect(): Promise<Db> {
 
   const make = () =>
     new MongoClient(uri, {
-      // Fail fast on initial connection, but allow sufficient time (30s) for complex queries/aggregations
-      serverSelectionTimeoutMS: 5000,
-      connectTimeoutMS: 5000,
+      // Room for a slow cold-start TLS handshake; 30s socket timeout for large aggregations
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
       socketTimeoutMS: 30000,
-      maxPoolSize: 5,   // Cap max pool size for Atlas Free Tier (M0)
+      maxPoolSize: 10,  // the dashboard alone runs about 10 queries at once
       minPoolSize: 0,   // Do not retain idle sockets across suspended serverless instances
       maxIdleTimeMS: 60000,
       retryReads: true,
@@ -42,7 +42,14 @@ async function connect(): Promise<Db> {
   }
 
   // Connect eagerly so every caller awaits the SAME in-flight connection
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (err) {
+    // Never keep a half-open client around for the next attempt.
+    if (process.env.NODE_ENV === "development") delete (global as any)._mongoClient;
+    void client.close().catch(() => {});
+    throw err;
+  }
   const db = client.db("Edurack");
   void ensureIndexes(db);
   return db;
@@ -50,7 +57,8 @@ async function connect(): Promise<Db> {
 
 export function getDb(): Promise<Db> {
   if (!dbPromise) {
-    dbPromise = connect().catch((err) => {
+    // One immediate retry: a single timed-out handshake shouldn't fail the page.
+    dbPromise = connect().catch(() => connect()).catch((err) => {
       // Don't cache a failed connect — let the next request try again.
       dbPromise = null;
       throw err;
@@ -77,5 +85,10 @@ async function ensureIndexes(db: Db) {
     make("teamMembers", { uid: 1 }),
     make("teamActivity", { kind: 1, at: -1 }),
     make("supportTickets", { uid: 1, createdAt: -1 }),
+    make("questions", { testId: 1, subject: 1, questionNo: 1 }),
+    make("soldTests", { status: 1, createdAt: -1 }),
+    make("mentorshipBatches", { assignedMentorId: 1 }),
+    make("mentorshipSessions", { mentorId: 1 }),
+    make("sessionReviews", { sessionId: 1 }),
   ]);
 }

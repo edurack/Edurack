@@ -3,7 +3,6 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { validateServerEnv } from "./lib/env";
-import { getDb } from "./lib/mongo";
 import { edgeCachePolicy } from "./lib/edge-cache";
 
 type ServerEntry = {
@@ -23,14 +22,6 @@ async function getServerEntry(): Promise<ServerEntry> {
 
 // Fail fast on boot if Firebase Admin / MongoDB config is missing.
 validateServerEnv();
-
-// Warm up the MongoDB connection at boot instead of on the first request,
-// so the first user hitting a server function doesn't eat the connect
-// latency. Failures here are logged but don't crash the server — they'll
-// surface again (and get logged) on first actual use if still broken.
-void getDb().catch((error) => {
-  console.error("MongoDB warmup connection failed:", error);
-});
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.

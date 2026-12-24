@@ -30,6 +30,8 @@ export default defineConfig({
   },
   nitro: {
     preset: "vercel",
+    // Run server functions next to the database (Atlas, AWS ap-south-1, Mumbai).
+    ...({ vercel: { functions: { regions: ["bom1"] } } } as object),
     // NOTE: we do NOT rely on Nitro's `traceDeps` here. We tried it
     // (traceDeps: ["firebase-admin"]) and confirmed across two separate
     // deploys that it does not copy the package's files into the deployed

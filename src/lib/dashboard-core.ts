@@ -16,6 +16,7 @@
 // verified uid.
 import { testScorePercent } from "@/lib/practice-stats";
 import { getDb } from "@/lib/mongo";
+import { createTtlCache } from "@/lib/simple-cache";
 import { supabase } from "@/lib/supabase";
 import { expandOfferingToSlots } from "@/lib/session-slots";
 import { rowToOffering } from "@/lib/session-rows";
@@ -69,11 +70,37 @@ export async function loadProfile(db: Db, uid: string) {
 }
 
 // ─── Catalog ────────────────────────────────────────────────────────────────
+// Public lists are the same for every student, so keep them for 30s per server instance.
+// An admin's price or listing change can therefore take up to 30s to show.
+const PUBLIC_TTL_MS = 30_000;
+
+function cachedPublic<T>(load: (db: Db) => Promise<T>) {
+  const cache = createTtlCache<T>(PUBLIC_TTL_MS);
+  return async (db: Db): Promise<T> => {
+    const hit = cache.get("all");
+    if (hit !== undefined) return hit;
+    const value = await load(db);
+    cache.set("all", value);
+    return value;
+  };
+}
+
+const loadBundleRows = cachedPublic((db) =>
+  db
+    .collection("bundles")
+    .find(
+      { kind: { $ne: "mentorBatchSeries" } },
+      { projection: { title: 1, track: 1, exam: 1, domainSubject: 1, features: 1, sellingPrice: 1, crossedPrice: 1, expiryDate: 1, thumbnailUrl: 1 } },
+    )
+    .sort({ createdAt: -1 })
+    .toArray(),
+);
+
 export async function listBundlesForStudent(db: Db, studentDomainSubjects: Set<string>) {
   // Mentor batch-series bundles are internal containers, not sellable
   // products — a mentor's own test-series tests live here, but this
   // bundle itself must never appear in any student-facing browse list.
-  const rows = await db.collection("bundles").find({ kind: { $ne: "mentorBatchSeries" } }).sort({ createdAt: -1 }).toArray();
+  const rows = await loadBundleRows(db);
 
   return {
     bundles: rows
@@ -94,9 +121,13 @@ export async function listBundlesForStudent(db: Db, studentDomainSubjects: Set<s
   };
 }
 
-export async function listMentorshipBatches(db: Db) {
+export const listMentorshipBatches = cachedPublic(async (db) => {
   const [batches, mentors] = await Promise.all([
-    db.collection("mentorshipBatches").find({}).sort({ createdAt: -1 }).toArray(),
+    db
+      .collection("mentorshipBatches")
+      .find({}, { projection: { name: 1, track: 1, exam: 1, highlights: 1, sellingPrice: 1, crossedPrice: 1, thumbnailUrl: 1, assignedMentorId: 1 } })
+      .sort({ createdAt: -1 })
+      .toArray(),
     db.collection("mentors").find({}, { projection: { name: 1 } }).toArray(),
   ]);
 
@@ -116,23 +147,30 @@ export async function listMentorshipBatches(db: Db) {
       mentorName: b.assignedMentorId ? (mentorNameById.get(b.assignedMentorId as string) ?? null) : null,
     })),
   };
-}
+});
 
-export async function listMentorDirectory(db: Db) {
-  const batches = await db.collection("mentorshipBatches").find({ assignedMentorId: { $ne: null } }).toArray();
+export const listMentorDirectory = cachedPublic(async (db) => {
+  const batches = await db
+    .collection("mentorshipBatches")
+    .find({ assignedMentorId: { $ne: null } }, { projection: { name: 1, track: 1, assignedMentorId: 1 } })
+    .toArray();
   const mentorIds = [...new Set(batches.map((b) => b.assignedMentorId as string))];
   if (mentorIds.length === 0) return { mentors: [] };
 
   const { ObjectId } = await import("mongodb");
-  const mentors = await db
-    .collection("mentors")
-    .find({ _id: { $in: mentorIds.map((id) => new ObjectId(id)) } })
-    .toArray();
-
-  // Aggregate rating across every session per mentor, same approach as
-  // getPublicMentorFullProfile, so the directory card can show a rating
-  // at a glance without a separate round trip per mentor.
-  const sessions = await db.collection("mentorshipSessions").find({ mentorId: { $in: mentorIds } }).toArray();
+  const [mentors, sessions] = await Promise.all([
+    db
+      .collection("mentors")
+      .find(
+        { _id: { $in: mentorIds.map((id) => new ObjectId(id)) } },
+        { projection: { name: 1, profilePictureUrl: 1, yearOfStudy: 1, aboutText: 1 } },
+      )
+      .toArray(),
+    // Aggregate rating across every session per mentor, same approach as
+    // getPublicMentorFullProfile, so the directory card can show a rating
+    // at a glance without a separate round trip per mentor.
+    db.collection("mentorshipSessions").find({ mentorId: { $in: mentorIds } }, { projection: { mentorId: 1 } }).toArray(),
+  ]);
   const sessionIdsByMentor = new Map<string, string[]>();
   for (const s of sessions) {
     const list = sessionIdsByMentor.get(s.mentorId as string) ?? [];
@@ -142,7 +180,10 @@ export async function listMentorDirectory(db: Db) {
   const allSessionIds = sessions.map((s) => String(s._id));
   const reviews =
     allSessionIds.length > 0
-      ? await db.collection("sessionReviews").find({ sessionId: { $in: allSessionIds } }).toArray()
+      ? await db
+          .collection("sessionReviews")
+          .find({ sessionId: { $in: allSessionIds } }, { projection: { sessionId: 1, rating: 1 } })
+          .toArray()
       : [];
 
   const batchesByMentor = new Map<string, { id: string; name: string; track: string }[]>();
@@ -179,14 +220,18 @@ export async function listMentorDirectory(db: Db) {
       };
     }),
   };
-}
+});
 
 // Only genuinely ready tests are ever listed: status "live" (admin approved
 // a price) AND fully ingested (every question actually added).
-export async function listLiveSoldTests(db: Db) {
+export const listLiveSoldTests = cachedPublic(async (db) => {
   const { ObjectId } = await import("mongodb");
 
-  const tests = await db.collection("soldTests").find({ status: "live" }).sort({ createdAt: -1 }).toArray();
+  const tests = await db
+    .collection("soldTests")
+    .find({ status: "live" }, { projection: { name: 1, mentorId: 1, totalQuestions: 1, durationMinutes: 1, subjects: 1, approvedPrice: 1 } })
+    .sort({ createdAt: -1 })
+    .toArray();
   if (tests.length === 0) return { tests: [] };
 
   const testIds = tests.map((t) => String(t._id));
@@ -215,7 +260,7 @@ export async function listLiveSoldTests(db: Db) {
       price: t.approvedPrice as number,
     })),
   };
-}
+});
 
 // ─── The student's own purchases / performance ─────────────────────────────
 export async function loadMyPurchases(db: Db, uid: string) {
@@ -301,21 +346,22 @@ export async function loadMyBatchPerformance(db: Db, uid: string) {
   if (purchasedBundles.length === 0) return { batches: [] };
 
   const bundleIds = purchasedBundles.map((p) => p.itemId as string);
-  const bundles = await db
-    .collection("bundles")
-    .find({ _id: { $in: bundleIds.map((id) => new ObjectId(id)) } })
-    .toArray();
+  const [bundles, attempts] = await Promise.all([
+    db
+      .collection("bundles")
+      .find({ _id: { $in: bundleIds.map((id) => new ObjectId(id)) } }, { projection: { title: 1, exam: 1 } })
+      .toArray(),
+    db
+      .collection("testAttempts")
+      .find({ uid, bundleId: { $in: bundleIds } }, { projection: { bundleId: 1, testId: 1, score: 1, totalMarks: 1 } })
+      .toArray(),
+  ]);
   const bundleTitleById = new Map(bundles.map((b) => [String(b._id), b.title as string]));
   const examOf = (v: unknown) => {
     const t = String(v ?? "").toLowerCase();
     return t.includes("jee") ? "jee" : t.includes("cuet") ? "cuet" : t.includes("ipmat") ? "ipmat" : "neet";
   };
   const bundleExamById = new Map(bundles.map((b) => [String(b._id), examOf(b.exam)]));
-
-  const attempts = await db
-    .collection("testAttempts")
-    .find({ uid, bundleId: { $in: bundleIds } })
-    .toArray();
 
   const byBundleId = new Map<
     string,
