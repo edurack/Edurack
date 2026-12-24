@@ -7,7 +7,7 @@
 // Nothing here reads, rewrites or generates PDF contents. The only thing ever looked at is the first five
 // bytes of an uploaded object, to confirm it really is a PDF.
 import { createClient } from "@supabase/supabase-js";
-import { getDb } from "@/lib/mongo";
+import { changeDoc, contentDb, insertDoc, docs, one, transaction } from "@/lib/content-db";
 import { getJeeChapter } from "@/lib/jee-blueprint";
 import { createTtlCache } from "@/lib/simple-cache";
 import { pickBalanced, type JeeFeaturedChapter } from "@/lib/jee-landing-types";
@@ -37,36 +37,15 @@ import {
   type PublicJeeResource,
 } from "@/lib/jee-resource-types";
 
-const COLLECTION = "jeeResources";
-const EVENTS = "jeeResourceEvents";
+import { logAccess } from "@/lib/resource-db";
 const UPLOAD_PATH_RE = /^uploads\/[a-z0-9]+-[a-z0-9]+\/[A-Za-z0-9_-]+\.pdf$/;
 const DOWNLOAD_URL_SECONDS = 120;
 const PREVIEW_URL_SECONDS = 900; // long enough to read, and to use "open in new tab" from the viewer
-/** The same visitor re-opening the same file inside this window counts once. */
-const DEDUPE_MS = 60 * 60 * 1000;
-
-const clip = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
+const clip = (s: unknown, n: number) =>
+  String(s ?? "")
+    .trim()
+    .slice(0, n);
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : null);
-const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-let indexed = false;
-async function ensureIndexes() {
-  if (indexed) return;
-  try {
-    const db = await getDb();
-    const c = db.collection(COLLECTION);
-    await c.createIndex({ path: 1 }, { unique: true }); // one record per uploaded object → double-submit can't duplicate
-    await c.createIndex({ deletedAt: 1, published: 1, examYear: 1, subjectKey: 1, chapterSlug: 1, type: 1, displayOrder: 1 });
-    await c.createIndex({ createdAt: -1 });
-    await db.collection(EVENTS).createIndex({ resourceId: 1, type: 1, visitorId: 1, at: -1 });
-    await db.collection(EVENTS).createIndex({ at: -1 });
-  } catch {
-    /* best-effort */
-  }
-  indexed = true;
-}
-
-// ── Shaping ─────────────────────────────────────────────────────────────────
 export function toPublic(d: any): PublicJeeResource {
   return {
     id: String(d._id),
@@ -126,14 +105,16 @@ export function cleanMeta(raw: JeeResourceInput): CleanMeta {
   const title = clip(raw.title, 140);
   if (!title) throw new Error("Please give the resource a title.");
   const examYear = Math.trunc(Number(raw.examYear));
-  if (!Number.isFinite(examYear) || examYear < 2024 || examYear > 2100) throw new Error("Enter a valid exam year, e.g. 2027.");
+  if (!Number.isFinite(examYear) || examYear < 2024 || examYear > 2100)
+    throw new Error("Enter a valid exam year, e.g. 2027.");
   const lastReviewedAt = clip(raw.lastReviewedAt, 10);
   if (lastReviewedAt && !isIsoDate(lastReviewedAt)) throw new Error("Last reviewed date must be a valid date.");
   const displayOrder = Math.trunc(Number(raw.displayOrder) || 0);
   if (displayOrder < 0 || displayOrder > 9999) throw new Error("Display order must be between 0 and 9999.");
   const published = raw.published === true;
   const sourceConfirmed = raw.sourceConfirmed === true;
-  if (published && !sourceConfirmed) throw new Error("Confirm the source/licensing box before publishing, or save as a draft.");
+  if (published && !sourceConfirmed)
+    throw new Error("Confirm the source/licensing box before publishing, or save as a draft.");
   return {
     exam: raw.exam,
     examYear,
@@ -153,13 +134,17 @@ export function cleanMeta(raw: JeeResourceInput): CleanMeta {
 // ── Storage ─────────────────────────────────────────────────────────────────
 function serviceClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined);
-  if (!key || !url) throw new Error("File storage isn't configured on the server (SUPABASE_SERVICE_ROLE_KEY / SUPABASE_URL).");
+  const url =
+    process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined);
+  if (!key || !url)
+    throw new Error("File storage isn't configured on the server (SUPABASE_SERVICE_ROLE_KEY / SUPABASE_URL).");
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
 const bucketHint = (msg: string) =>
-  /bucket not found/i.test(msg) ? `The private storage bucket "${JEE_RESOURCES_BUCKET}" doesn't exist yet — create it in Supabase (keep it private).` : msg;
+  /bucket not found/i.test(msg)
+    ? `The private storage bucket "${JEE_RESOURCES_BUCKET}" doesn't exist yet — create it in Supabase (keep it private).`
+    : msg;
 
 /** Step 1 of an upload: validates the file's name/size/type and returns a one-time signed upload URL. */
 export async function createUploadTarget(file: { fileName: string; sizeBytes: number; mimeType: string }) {
@@ -178,7 +163,8 @@ export async function createUploadTarget(file: { fileName: string; sizeBytes: nu
  * starts with a PDF header. Size comes from storage, never from the browser.
  */
 export async function verifyUploadedPdf(path: string): Promise<{ sizeBytes: number }> {
-  if (!UPLOAD_PATH_RE.test(path) || path.includes("..")) throw new Error("That upload isn't valid — please upload the PDF again.");
+  if (!UPLOAD_PATH_RE.test(path) || path.includes(".."))
+    throw new Error("That upload isn't valid — please upload the PDF again.");
   const { data, error } = await serviceClient().storage.from(JEE_RESOURCES_BUCKET).createSignedUrl(path, 60);
   if (error || !data?.signedUrl) throw new Error("The uploaded file couldn't be found. Please upload it again.");
   const res = await fetch(data.signedUrl, { headers: { Range: "bytes=0-4" } });
@@ -226,85 +212,80 @@ async function signedUrlFor(doc: { path?: string; fileName?: string }, mode: "pr
 // ── Student access (preview / download) ─────────────────────────────────────
 async function oid(id: string) {
   if (!/^[a-f0-9]{24}$/i.test(id)) throw new Error("This file isn't available.");
-  const { ObjectId } = await import("mongodb");
-  return new ObjectId(id);
+  return id.toLowerCase();
 }
 
 /**
  * The only place a published file's real location is released to a student. Signs first (so a file that
  * can't be served is never counted), then counts the event once per visitor per hour.
  */
-export async function accessResource(opts: { resourceId: string; mode: "preview" | "download"; visitorId: string; uid: string | null }) {
-  await ensureIndexes();
-  const db = await getDb();
-  const doc = await db.collection(COLLECTION).findOne({ _id: await oid(opts.resourceId), published: true, deletedAt: null });
+export async function accessResource(opts: {
+  resourceId: string;
+  mode: "preview" | "download";
+  visitorId: string;
+  uid: string | null;
+}) {
+  const db = await contentDb();
+  const doc = await one(db, "select * from public.jee_resources where id=$1 and published and deleted_at is null", [
+    await oid(opts.resourceId),
+  ]);
   if (!doc) throw new Error("This file isn't available.");
   const url = await signedUrlFor(doc as any, opts.mode);
 
   const visitorId = clip(opts.visitorId, 80) || "unknown";
-  const now = new Date();
-  const events = db.collection(EVENTS);
-  const repeat = await events.findOne(
-    { resourceId: opts.resourceId, type: opts.mode, visitorId, at: { $gte: new Date(now.getTime() - DEDUPE_MS) } },
-    { projection: { _id: 1 } },
-  );
-  if (!repeat) {
-    await events.insertOne({ resourceId: opts.resourceId, type: opts.mode, subjectKey: doc.subjectKey, chapterSlug: doc.chapterSlug, visitorId, uid: opts.uid, at: now });
-    await db.collection(COLLECTION).updateOne({ _id: doc._id }, { $inc: opts.mode === "download" ? { downloadCount: 1 } : { previewCount: 1 } });
-  }
+  await logAccess("jee", doc, opts.mode, visitorId, opts.uid);
   return { url, fileName: (doc.fileName as string) || "resource.pdf" };
 }
 
 /** Admin-only preview link. Does not touch the counters. */
 export async function adminFileUrl(id: string) {
-  const db = await getDb();
-  const doc = await db.collection(COLLECTION).findOne({ _id: await oid(id), deletedAt: null });
+  const db = await contentDb();
+  const doc = await one(db, "select * from public.jee_resources where id=$1 and deleted_at is null", [await oid(id)]);
   if (!doc) throw new Error("Resource not found.");
   return { url: await signedUrlFor(doc as any, "preview"), fileName: (doc.fileName as string) || "resource.pdf" };
 }
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 function dupMessage(e: unknown): Error {
-  return (e as { code?: number })?.code === 11000 ? new Error("This upload was already saved — refresh the table to see it.") : (e as Error);
+  return (e as { code?: string })?.code === "23505"
+    ? new Error("This upload was already saved — refresh the table to see it.")
+    : (e as Error);
 }
 
 export async function createResource(input: JeeResourceInput, uid: string): Promise<{ id: string }> {
-  await ensureIndexes();
   const meta = cleanMeta(input);
   const filePath = clip(input.filePath, 300);
   if (!filePath) throw new Error("Upload the PDF first.");
   const { sizeBytes } = await verifyUploadedPdf(filePath);
-  const db = await getDb();
+  const db = await contentDb();
   const now = new Date();
   try {
-    const r = await db.collection(COLLECTION).insertOne({
-      ...meta,
-      bucket: JEE_RESOURCES_BUCKET,
-      path: filePath,
-      fileName: clip(input.fileName, 160) || `${safeFileStem(meta.title)}.pdf`,
-      mimeType: "application/pdf",
-      sizeBytes,
-      publishedAt: meta.published ? now : null,
-      downloadCount: 0,
-      previewCount: 0,
-      createdBy: uid,
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-    });
+    const inserted = await insertDoc(
+      db,
+      "jee_resources",
+      {
+        ...meta,
+        bucket: JEE_RESOURCES_BUCKET,
+        path: filePath,
+        fileName: clip(input.fileName, 160) || `${safeFileStem(meta.title)}.pdf`,
+        mimeType: "application/pdf",
+        sizeBytes,
+        publishedAt: meta.published ? now : null,
+      },
+      { createdBy: uid },
+    );
     invalidateSummary();
-    return { id: String(r.insertedId) };
+    return { id: String(inserted) };
   } catch (e) {
     throw dupMessage(e);
   }
 }
 
 export async function updateResource(id: string, input: JeeResourceInput): Promise<{ replaced: boolean }> {
-  await ensureIndexes();
   const meta = cleanMeta(input);
-  const db = await getDb();
+  const db = await contentDb();
   const _id = await oid(id);
-  const current = await db.collection(COLLECTION).findOne({ _id, deletedAt: null });
+  const current = await one(db, "select * from public.jee_resources where id=$1 and deleted_at is null", [_id]);
   if (!current) throw new Error("Resource not found.");
 
   const now = new Date();
@@ -327,7 +308,21 @@ export async function updateResource(id: string, input: JeeResourceInput): Promi
     });
   }
   try {
-    await db.collection(COLLECTION).updateOne({ _id, deletedAt: null }, { $set: set });
+    await transaction(async (c) => {
+      const fresh = await one(
+        c,
+        "select path,updated_at,published from public.jee_resources where id=$1 and deleted_at is null for update",
+        [_id],
+      );
+      if (
+        !fresh ||
+        fresh.path !== current.path ||
+        iso(fresh.updatedAt) !== iso(current.updatedAt) ||
+        fresh.published !== current.published
+      )
+        throw new Error("Resource has changed. Refresh the list and try again.");
+      await changeDoc(c, "jee_resources", _id, set, { updatedAt: now });
+    });
   } catch (e) {
     throw dupMessage(e);
   }
@@ -338,71 +333,104 @@ export async function updateResource(id: string, input: JeeResourceInput): Promi
 }
 
 export async function setPublished(id: string, published: boolean) {
-  const db = await getDb();
   const _id = await oid(id);
-  const doc = await db.collection(COLLECTION).findOne({ _id, deletedAt: null });
-  if (!doc) throw new Error("Resource not found.");
-  if (published && doc.sourceConfirmed !== true) throw new Error("Open Edit and confirm the source/licensing box before publishing.");
-  const now = new Date();
-  await db.collection(COLLECTION).updateOne(
-    { _id, deletedAt: null },
-    { $set: { published, updatedAt: now, publishedAt: published ? (doc.published ? doc.publishedAt : now) : null } },
-  );
+  await transaction(async (db) => {
+    const doc = await one(db, "select * from public.jee_resources where id=$1 and deleted_at is null for update", [_id]);
+    if (!doc) throw new Error("Resource not found.");
+    if (published && doc.sourceConfirmed !== true)
+      throw new Error("Open Edit and confirm the source/licensing box before publishing.");
+    const now = new Date();
+    await changeDoc(
+      db,
+      "jee_resources",
+      _id,
+      { published, publishedAt: published ? (doc.published ? doc.publishedAt : now) : null },
+      { updatedAt: now },
+    );
+  });
   invalidateSummary();
 }
 
 /** Soft delete: the record stops existing for everyone and its file is removed; nothing else is touched. */
 export async function deleteResource(id: string) {
-  const db = await getDb();
+  const db = await contentDb();
   const _id = await oid(id);
-  const doc = await db.collection(COLLECTION).findOne({ _id, deletedAt: null });
+  const doc = await one(
+    db,
+    "update public.jee_resources set deleted_at=now(),published=false,updated_at=now() where id=$1 and deleted_at is null returning path",
+    [_id],
+  );
   if (!doc) throw new Error("Resource not found.");
-  await db.collection(COLLECTION).updateOne({ _id }, { $set: { deletedAt: new Date(), published: false, updatedAt: new Date() } });
   invalidateSummary();
   await removeObject(doc.path as string);
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
 export async function adminList(f: JeeAdminFilters): Promise<JeeAdminList> {
-  await ensureIndexes();
-  const db = await getDb();
-  const c = db.collection(COLLECTION);
-  const filter: Record<string, unknown> = { deletedAt: null };
-  if (isJeeSubject(f.subjectKey)) filter.subjectKey = f.subjectKey;
-  if (f.chapterSlug && /^[a-z0-9-]{1,120}$/.test(f.chapterSlug)) filter.chapterSlug = f.chapterSlug;
-  if (isJeeType(f.type)) filter.type = f.type;
-  if (f.status === "published") filter.published = true;
-  if (f.status === "draft") filter.published = false;
-  const q = clip(f.q, 60);
-  if (q) {
-    const rx = new RegExp(escapeRx(q), "i");
-    filter.$or = [{ title: rx }, { fileName: rx }, { description: rx }];
-  }
-  const page = Math.max(1, Math.trunc(f.page ?? 1) || 1);
-
-  const [docs, total, sums, top] = await Promise.all([
-    c.find(filter).sort({ createdAt: -1 }).skip((page - 1) * ADMIN_PAGE_SIZE).limit(ADMIN_PAGE_SIZE).toArray(),
-    c.countDocuments(filter),
-    c
-      .aggregate([
-        { $match: { deletedAt: null } },
-        { $group: { _id: null, resources: { $sum: 1 }, published: { $sum: { $cond: [{ $eq: ["$published", true] }, 1, 0] } }, downloads: { $sum: "$downloadCount" }, previews: { $sum: "$previewCount" } } },
-      ])
-      .toArray(),
-    c.find({ deletedAt: null, $or: [{ downloadCount: { $gt: 0 } }, { previewCount: { $gt: 0 } }] }).sort({ downloadCount: -1, previewCount: -1 }).limit(5).toArray(),
+  const db = await contentDb();
+  const filters = [
+    isJeeSubject(f.subjectKey) ? f.subjectKey : null,
+    f.chapterSlug && /^[a-z0-9-]{1,120}$/.test(f.chapterSlug) ? f.chapterSlug : null,
+    isJeeType(f.type) ? f.type : null,
+    f.status === "published" ? true : f.status === "draft" ? false : null,
+    clip(f.q, 60),
+  ];
+  const page = Math.min(1000000, Math.max(1, Math.trunc(f.page ?? 1) || 1));
+  const sql = ` from public.jee_resources where deleted_at is null
+    and ($1::text is null or subject_key=$1) and ($2::text is null or chapter_slug=$2)
+    and ($3::text is null or type=$3) and ($4::boolean is null or published=$4)
+    and ($5='' or strpos(lower(title),lower($5))>0 or strpos(lower(file_name),lower($5))>0 or strpos(lower(description),lower($5))>0)`;
+  const [rows, count, sums, top] = await Promise.all([
+    docs(db, "select *" + sql + " order by created_at desc,id limit $6 offset $7", [
+      ...filters,
+      ADMIN_PAGE_SIZE,
+      (page - 1) * ADMIN_PAGE_SIZE,
+    ]),
+    one(db, "select count(*)::int n" + sql, filters),
+    docs(
+      db,
+      "select count(*)::int resources,count(*) filter(where published)::int published, coalesce(sum(download_count),0)::int downloads,coalesce(sum(preview_count),0)::int previews from public.jee_resources where deleted_at is null",
+    ),
+    docs(
+      db,
+      "select * from public.jee_resources where deleted_at is null and (download_count>0 or preview_count>0) order by download_count desc,preview_count desc,id limit 5",
+    ),
   ]);
+  const total = count?.n ?? 0;
   const s = sums[0] ?? { resources: 0, published: 0, downloads: 0, previews: 0 };
   return {
-    items: docs.map(toAdmin),
+    items: rows.map(toAdmin),
     total,
     page,
     pageSize: ADMIN_PAGE_SIZE,
-    totals: { resources: s.resources, published: s.published, drafts: s.resources - s.published, downloads: s.downloads, previews: s.previews },
-    top: top.map((d) => ({ id: String(d._id), title: d.title ?? "", subjectKey: d.subjectKey, chapterSlug: d.chapterSlug, downloads: d.downloadCount ?? 0, previews: d.previewCount ?? 0 })),
+    totals: {
+      resources: s.resources,
+      published: s.published,
+      drafts: s.resources - s.published,
+      downloads: s.downloads,
+      previews: s.previews,
+    },
+    top: top.map((d) => ({
+      id: String(d._id),
+      title: d.title ?? "",
+      subjectKey: d.subjectKey,
+      chapterSlug: d.chapterSlug,
+      downloads: d.downloadCount ?? 0,
+      previews: d.previewCount ?? 0,
+    })),
   };
 }
 
-const libraryFilter = { published: true, deletedAt: null, exam: DEFAULT_JEE_EXAM, examYear: JEE_LIBRARY_YEAR };
+const libraryFilter = "published and deleted_at is null and exam=$1 and exam_year=$2";
+async function chapterCounts() {
+  return docs(
+    await contentDb(),
+    "select subject_key,chapter_slug,array_agg(distinct type) types,count(*)::int n,max(updated_at) updated from public.jee_resources where " +
+      libraryFilter +
+      " group by subject_key,chapter_slug order by max(updated_at) desc nulls last,subject_key,chapter_slug",
+    [DEFAULT_JEE_EXAM, JEE_LIBRARY_YEAR],
+  );
+}
 
 // Entry points on the (otherwise static) JEE pages read this on every load, so keep it cheap: identical for
 // every visitor, fine to be 30 s old, and reset on any admin write handled by this server instance.
@@ -424,18 +452,13 @@ export async function librarySummary(): Promise<JeeLibrarySummary> {
 }
 
 async function computeSummary(): Promise<JeeLibrarySummary> {
-  await ensureIndexes();
-  const db = await getDb();
-  const rows = await db
-    .collection(COLLECTION)
-    .aggregate([{ $match: libraryFilter }, { $group: { _id: { s: "$subjectKey", c: "$chapterSlug" }, n: { $sum: 1 }, updated: { $max: "$updatedAt" } } }])
-    .toArray();
+  const rows = await chapterCounts();
   const out: JeeLibrarySummary = { total: 0, bySubject: {}, byChapter: {}, lastUpdated: null };
   let latest = 0;
   for (const r of rows) {
     out.total += r.n;
-    out.bySubject[r._id.s] = (out.bySubject[r._id.s] ?? 0) + r.n;
-    out.byChapter[`${r._id.s}/${r._id.c}`] = r.n;
+    out.bySubject[r.subjectKey] = (out.bySubject[r.subjectKey] ?? 0) + r.n;
+    out.byChapter[`${r.subjectKey}/${r.chapterSlug}`] = r.n;
     const t = r.updated instanceof Date ? r.updated.getTime() : 0;
     if (t > latest) latest = t;
   }
@@ -445,12 +468,20 @@ async function computeSummary(): Promise<JeeLibrarySummary> {
 
 export async function chapterResources(subjectKey: string, chapterSlug: string): Promise<PublicJeeResource[]> {
   if (!isJeeSubject(subjectKey) || !getJeeChapter(subjectKey, chapterSlug)) return [];
-  await ensureIndexes();
-  const db = await getDb();
-  const docs = await db.collection(COLLECTION).find({ ...libraryFilter, subjectKey, chapterSlug }).toArray();
+  const db = await contentDb();
+  const rows = await docs(
+    db,
+    "select * from public.jee_resources where " + libraryFilter + " and subject_key=$3 and chapter_slug=$4",
+    [DEFAULT_JEE_EXAM, JEE_LIBRARY_YEAR, subjectKey, chapterSlug],
+  );
   const rank = (t: string) => JEE_RESOURCE_TYPES.indexOf(t as JeeResourceType);
-  return docs
-    .sort((a, b) => rank(a.type) - rank(b.type) || (a.displayOrder ?? 0) - (b.displayOrder ?? 0) || +new Date(a.createdAt) - +new Date(b.createdAt))
+  return rows
+    .sort(
+      (a, b) =>
+        rank(a.type) - rank(b.type) ||
+        (a.displayOrder ?? 0) - (b.displayOrder ?? 0) ||
+        +new Date(a.createdAt) - +new Date(b.createdAt),
+    )
     .map(toPublic);
 }
 
@@ -465,27 +496,18 @@ export async function featuredChapters(limit = 6): Promise<JeeFeaturedChapter[]>
   const key = String(max);
   const hit = featuredCache.get(key);
   if (hit) return hit;
-  await ensureIndexes();
-  const db = await getDb();
-  const rows = await db
-    .collection(COLLECTION)
-    .aggregate([
-      { $match: libraryFilter },
-      { $group: { _id: { s: "$subjectKey", c: "$chapterSlug" }, types: { $addToSet: "$type" }, n: { $sum: 1 }, updated: { $max: "$updatedAt" } } },
-      { $sort: { updated: -1 } },
-    ])
-    .toArray();
+  const rows = await chapterCounts();
   const rank = (t: string) => JEE_RESOURCE_TYPES.indexOf(t as JeeResourceType);
   const candidates: JeeFeaturedChapter[] = [];
   for (const r of rows) {
-    if (!isJeeSubject(r._id.s)) continue;
-    const chapter = getJeeChapter(r._id.s, r._id.c);
+    if (!isJeeSubject(r.subjectKey)) continue;
+    const chapter = getJeeChapter(r.subjectKey, r.chapterSlug);
     if (!chapter || chapter.retired) continue;
     const types = (r.types as string[]).filter(isJeeType).sort((a, b) => rank(a) - rank(b));
     if (!types.length) continue;
     candidates.push({
-      subjectKey: r._id.s,
-      subjectName: JEE_RESOURCE_SUBJECT_LABELS[r._id.s as JeeResourceSubject],
+      subjectKey: r.subjectKey,
+      subjectName: JEE_RESOURCE_SUBJECT_LABELS[r.subjectKey as JeeResourceSubject],
       chapterSlug: chapter.slug,
       chapterName: chapter.name,
       types,

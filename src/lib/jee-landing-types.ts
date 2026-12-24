@@ -13,14 +13,6 @@ import type { JeeLibrarySummary, JeeResourceSubject, JeeResourceType } from "@/l
 
 export const JEE_LANDING_PATH = "/jee-main-2027";
 
-/**
- * What makes a blog post a "JEE post". One definition, shared by the landing-page query and the sitemap check,
- * so the two can never disagree. Matches how the blog already decides the JEE audience
- * (resolveBlogPromoAudience in blog-types.ts): exam tag "jee" OR the JEE Strategy category.
- */
-// (Plain mutable array type on purpose: the MongoDB driver's Filter type does not accept a readonly $or.)
-export const JEE_POST_CLASSIFIER: { $or: Record<string, string>[] } = { $or: [{ examKey: "jee" }, { category: "jeeStrategy" }] };
-
 /** Blog category used for the "Latest updates" block. Everything else JEE-related goes under "Preparation guides". */
 export const JEE_UPDATES_CATEGORY = "examNews" as const;
 

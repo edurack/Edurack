@@ -139,6 +139,7 @@ const seenPaths = new Set();
 copyPackage("firebase-admin", root, seenPaths);
 copyPackage("json-bigint", root, seenPaths); // Force-inject json-bigint to the output
 copyPackage("mongodb", root, seenPaths);
+copyPackage("pg", root, seenPaths);
 copyPackage("bson", root, seenPaths);
 copyPackage("punycode", root, seenPaths);
 console.log("[copy-firebase-admin-deps] done");

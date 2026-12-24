@@ -5,7 +5,7 @@
 // and unit tests alike.
 //
 // How the pieces fit together:
-//   • Records live in the Mongo collection "jeeResources" (see jee-resource-core.ts).
+//   • Records live in the Supabase table public.jee_resources (see jee-resource-core.ts).
 //   • PDFs live in the PRIVATE Supabase bucket JEE_RESOURCES_BUCKET. Students never get a permanent link:
 //     the server hands out a short-lived signed URL, and counts the preview/download when it does.
 //   • Subjects and chapters are NOT stored as new records. They are the existing static JEE chapter set

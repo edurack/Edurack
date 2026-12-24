@@ -1,7 +1,8 @@
 // SERVER-ONLY core of the open Free Resources library: shaping, validation,
 // download logging and the admin statistics. Imported by server functions only.
 import { createClient } from "@supabase/supabase-js";
-import { getDb } from "@/lib/mongo";
+import { contentDb, docs, one } from "@/lib/content-db";
+import { logAccess, freeMetrics } from "@/lib/resource-db";
 import { addDays, istDayKey } from "@/lib/practice-schedule";
 import {
   FREE_RESOURCES_BUCKET,
@@ -18,24 +19,11 @@ import {
 } from "@/lib/resource-types";
 
 const SIGNED_URL_SECONDS = 120;
-/** The same visitor re-downloading the same file inside this window counts once. */
-const DEDUPE_MS = 60 * 60 * 1000;
-
-const clip = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
+const clip = (s: unknown, n: number) =>
+  String(s ?? "")
+    .trim()
+    .slice(0, n);
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : null);
-
-let indexed = false;
-async function ensureIndexes() {
-  if (indexed) return;
-  try {
-    const db = await getDb();
-    await db.collection("resources").createIndex({ published: 1, deletedAt: 1, exam: 1, category: 1 });
-    await db.collection("resourceDownloads").createIndex({ at: -1 });
-    await db.collection("resourceDownloads").createIndex({ resourceId: 1, at: -1 });
-    await db.collection("resourceDownloads").createIndex({ visitorId: 1, resourceId: 1, at: -1 });
-  } catch { /* best-effort */ }
-  indexed = true;
-}
 
 export function toPublic(d: any): PublicResource {
   return {
@@ -95,13 +83,19 @@ export function cleanInput(raw: ResourceInput): Omit<ResourceInput, never> {
 async function signedUrlFor(doc: { bucket?: string; path?: string; fileName?: string }): Promise<string> {
   if (!doc.bucket || !doc.path) throw new Error("This file isn't available.");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const baseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined);
+  const baseUrl =
+    process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined);
 
   if (serviceKey && baseUrl) {
     const admin = createClient(baseUrl, serviceKey, { auth: { persistSession: false } });
-    const { data, error } = await admin.storage.from(doc.bucket).createSignedUrl(doc.path, SIGNED_URL_SECONDS, { download: doc.fileName });
+    const { data, error } = await admin.storage
+      .from(doc.bucket)
+      .createSignedUrl(doc.path, SIGNED_URL_SECONDS, { download: doc.fileName });
     if (!error && data?.signedUrl) return data.signedUrl;
-    console.error("[resources] createSignedUrl failed:", error?.message ?? "no url returned", { bucket: doc.bucket, path: doc.path });
+    console.error("[resources] createSignedUrl failed:", error?.message ?? "no url returned", {
+      bucket: doc.bucket,
+      path: doc.path,
+    });
     throw new Error("This file couldn't be prepared for download. Please try again in a minute.");
   }
 
@@ -113,7 +107,9 @@ async function signedUrlFor(doc: { bucket?: string; path?: string; fileName?: st
   try {
     const head = await fetch(data.publicUrl, { method: "HEAD" });
     if (head.ok) return data.publicUrl;
-  } catch { /* fall through */ }
+  } catch {
+    /* fall through */
+  }
   throw new Error("Downloads aren't set up yet. (Admin: set SUPABASE_SERVICE_ROLE_KEY on the server and redeploy.)");
 }
 
@@ -125,7 +121,10 @@ async function hashIp(): Promise<string | null> {
     if (!fwd) return null;
     const { createHash } = await import("node:crypto");
     // One-way hash: lets us spot abuse without ever storing a raw IP address.
-    return createHash("sha256").update(`${fwd}|${process.env.RESOURCE_IP_SALT ?? "edurack"}`).digest("hex").slice(0, 24);
+    return createHash("sha256")
+      .update(`${fwd}|${process.env.RESOURCE_IP_SALT ?? "edurack"}`)
+      .digest("hex")
+      .slice(0, 24);
   } catch {
     return null;
   }
@@ -136,81 +135,55 @@ async function hashIp(): Promise<string | null> {
  * download can't happen without being counted. `uid` is set when the visitor happens
  * to be logged in; otherwise they're a guest, identified only by a random browser id.
  */
-export async function recordDownloadAndSign(opts: { resourceId: string; visitorId: string; uid: string | null }): Promise<{ url: string; fileName: string }> {
-  const { ObjectId } = await import("mongodb");
+export async function recordDownloadAndSign(opts: {
+  resourceId: string;
+  visitorId: string;
+  uid: string | null;
+}): Promise<{ url: string; fileName: string }> {
   if (!/^[a-f0-9]{24}$/i.test(opts.resourceId)) throw new Error("This file isn't available.");
-  await ensureIndexes();
-  const db = await getDb();
-  const doc = await db.collection("resources").findOne({ _id: new ObjectId(opts.resourceId), published: true, deletedAt: null });
+  const doc = await one(
+    await contentDb(),
+    "select * from public.free_resources where id=$1 and published and deleted_at is null",
+    [opts.resourceId],
+  );
   if (!doc) throw new Error("This file isn't available.");
 
   // Sign first: if the file can't be served, nothing is counted.
   const url = await signedUrlFor(doc as any);
 
   const visitorId = clip(opts.visitorId, 80) || "unknown";
-  const now = new Date();
-  const downloads = db.collection("resourceDownloads");
-  const repeat = await downloads.findOne({ resourceId: opts.resourceId, visitorId, at: { $gte: new Date(now.getTime() - DEDUPE_MS) } }, { projection: { _id: 1 } });
-
-  if (!repeat) {
-    await downloads.insertOne({
-      resourceId: opts.resourceId,
-      title: doc.title,
-      exam: doc.exam,
-      category: doc.category,
-      visitorId,
-      uid: opts.uid,
-      ipHash: await hashIp(),
-      at: now,
-    });
-    await db.collection("resources").updateOne({ _id: doc._id }, { $inc: { downloadCount: 1 }, $set: { lastDownloadedAt: now } });
-  }
+  await logAccess("free", doc, "download", visitorId, opts.uid, await hashIp());
   return { url, fileName: doc.fileName as string };
 }
 
 export async function buildResourceStats(): Promise<ResourceStats> {
-  await ensureIndexes();
-  const db = await getDb();
-  const dl = db.collection("resourceDownloads");
-  const now = new Date();
-  const today = istDayKey(now);
-  const since = (days: number) => new Date(now.getTime() - days * 864e5);
-  const dayStartIst = new Date(`${today}T00:00:00+05:30`);
-
-  const [resources, total, todayN, n7, n30, visitors, loggedIn, dailyRows, examRows, catRows, topRows, recent] = await Promise.all([
-    db.collection("resources").countDocuments({ deletedAt: null }),
-    dl.countDocuments({}),
-    dl.countDocuments({ at: { $gte: dayStartIst } }),
-    dl.countDocuments({ at: { $gte: since(7) } }),
-    dl.countDocuments({ at: { $gte: since(30) } }),
-    dl.aggregate([{ $group: { _id: "$visitorId" } }, { $count: "n" }]).toArray(),
-    dl.countDocuments({ uid: { $ne: null } }),
-    dl.aggregate([{ $match: { at: { $gte: since(31) } } }, { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$at", timezone: "Asia/Kolkata" } }, n: { $sum: 1 } } }]).toArray(),
-    dl.aggregate([{ $group: { _id: "$exam", n: { $sum: 1 } } }, { $sort: { n: -1 } }]).toArray(),
-    dl.aggregate([{ $group: { _id: "$category", n: { $sum: 1 } } }, { $sort: { n: -1 } }]).toArray(),
-    dl.aggregate([{ $group: { _id: "$resourceId", title: { $first: "$title" }, exam: { $first: "$exam" }, n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 8 }]).toArray(),
-    dl.find({}).sort({ at: -1 }).limit(15).toArray(),
-  ]);
-
-  const dayMap = new Map(dailyRows.map((r) => [String(r._id), r.n as number]));
+  const { tot, daily, byExam, byCategory, top, recent } = await freeMetrics();
+  const dayMap = new Map(daily.map((r) => [r.day, r.n]));
+  const today = istDayKey(new Date());
+  const labels = (rows: Record<string, any>[]) => rows.map((r) => ({ label: String(r.label ?? "—"), n: Number(r.n) }));
   return {
-    totals: {
-      resources, downloads: total, today: todayN, last7d: n7, last30d: n30,
-      uniqueVisitors: (visitors[0]?.n as number) ?? 0, loggedIn, guests: total - loggedIn,
-    },
-    daily: Array.from({ length: 30 }, (_, i) => { const day = addDays(today, i - 29); return { day, n: dayMap.get(day) ?? 0 }; }),
-    byExam: examRows.map((r) => ({ label: String(r._id ?? "—"), n: r.n as number })),
-    byCategory: catRows.map((r) => ({ label: String(r._id ?? "—"), n: r.n as number })),
-    top: topRows.map((r) => ({ id: String(r._id), title: String(r.title ?? ""), exam: r.exam as ResourceExam, n: r.n as number })),
-    recent: recent.map((r) => ({ id: String(r.resourceId), title: String(r.title ?? ""), exam: r.exam as ResourceExam, who: r.uid ? "student" : "guest", at: (r.at as Date).toISOString() })),
+    totals: tot as ResourceStats["totals"],
+    daily: Array.from({ length: 30 }, (_, i) => {
+      const day = addDays(today, i - 29);
+      return { day, n: dayMap.get(day) ?? 0 };
+    }),
+    byExam: labels(byExam),
+    byCategory: labels(byCategory),
+    top: top.map((r) => ({ id: r.resourceId, title: r.title ?? "", exam: r.exam, n: r.n })),
+    recent: recent.map((r) => ({
+      id: r.resourceId,
+      title: r.title ?? "",
+      exam: r.exam,
+      who: r.uid ? "student" : "guest",
+      at: r.at.toISOString(),
+    })),
   };
 }
 
 export async function uniqueDownloadersByResource(): Promise<Map<string, number>> {
-  const db = await getDb();
-  const rows = await db.collection("resourceDownloads").aggregate([
-    { $group: { _id: { r: "$resourceId", v: "$visitorId" } } },
-    { $group: { _id: "$_id.r", n: { $sum: 1 } } },
-  ]).toArray();
-  return new Map(rows.map((r) => [String(r._id), r.n as number]));
+  const rows = await docs(
+    await contentDb(),
+    "select resource_id,count(distinct visitor_id)::int n from public.resource_downloads group by resource_id",
+  );
+  return new Map(rows.map((r) => [String(r.resourceId), Number(r.n)]));
 }

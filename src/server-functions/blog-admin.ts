@@ -12,9 +12,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { logAdminAction } from "@/lib/team-core";
 import { adminAuth } from "@/lib/firebase-admin";
-import { getDb } from "@/lib/mongo";
+import { contentDb, transaction, insertDoc, changeDoc, docs, one, type Row } from "@/lib/content-db";
+import { blogSettings, slugTaken, lockedPost, publishScheduled } from "@/lib/blog-db";
 import { estimateReadingTimeMinutes } from "@/lib/blog-content";
-import type { BlogPost, BlogPostInput, BlogPostStatus, BlogCategory, BlogPromoSettings, BlogDocument } from "@/lib/blog-types";
+import type {
+  BlogPost,
+  BlogPostInput,
+  BlogPostStatus,
+  BlogCategory,
+  BlogPromoSettings,
+  BlogDocument,
+} from "@/lib/blog-types";
 import { BLOG_PROMO_AUDIENCES, DEFAULT_BLOG_PROMO_SETTINGS, MAX_BLOG_DOCUMENTS } from "@/lib/blog-types";
 import type { ExamKey, Track } from "@/lib/admin-types";
 
@@ -54,7 +62,8 @@ function cleanDocuments(raw: unknown): BlogDocument[] {
 
     const bucket = str(d.bucket, 63);
     const path = str(d.path, 300);
-    const hasStorage = /^[a-z0-9][a-z0-9._-]{1,62}$/.test(bucket) && path.length > 0 && !path.startsWith("/") && !path.includes("..");
+    const hasStorage =
+      /^[a-z0-9][a-z0-9._-]{1,62}$/.test(bucket) && path.length > 0 && !path.startsWith("/") && !path.includes("..");
     const externalUrl = str(d.externalUrl, 600);
     const hasExternal = /^https:\/\//i.test(externalUrl);
     if (!hasStorage && !hasExternal) continue;
@@ -124,12 +133,7 @@ export const checkBlogSlugAvailable = createServerFn({ method: "POST" })
   .validator((data: { token: string; slug: string; excludeId?: string }) => data)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    const db = await getDb();
-    const { ObjectId } = await import("mongodb");
-    const query: Record<string, unknown> = { slug: data.slug };
-    if (data.excludeId) query._id = { $ne: new ObjectId(data.excludeId) };
-    const existing = await db.collection("blogPosts").findOne(query, { projection: { _id: 1 } });
-    return { available: !existing };
+    return { available: !(await slugTaken(await contentDb(), data.slug, data.excludeId)) };
   });
 
 export const suggestBlogSlug = createServerFn({ method: "POST" })
@@ -137,7 +141,7 @@ export const suggestBlogSlug = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "suggestBlogSlug", data, "Blog");
-    const db = await getDb();
+    const db = await contentDb();
     const base = slugify(data.title) || "post";
     let candidate = base;
     let n = 2;
@@ -145,7 +149,7 @@ export const suggestBlogSlug = createServerFn({ method: "POST" })
     // is badly wrong (e.g. the same title submitted in a tight loop), not
     // a case worth looping forever for.
     while (n < 50) {
-      const existing = await db.collection("blogPosts").findOne({ slug: candidate }, { projection: { _id: 1 } });
+      const existing = await slugTaken(db, candidate);
       if (!existing) return { slug: candidate };
       candidate = `${base}-${n}`;
       n += 1;
@@ -161,28 +165,22 @@ export const createBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "createBlogPost", data, "Blog");
-    const db = await getDb();
-
     const slug = slugify(data.post.slug || data.post.title);
     if (!slug) throw new Error("Title (or slug) is required.");
-    const dupe = await db.collection("blogPosts").findOne({ slug }, { projection: { _id: 1 } });
-    if (dupe) throw new Error(`Slug "${slug}" is already in use — pick another.`);
-
-    const now = new Date();
-    const result = await db.collection("blogPosts").insertOne({
-      ...data.post,
-      documents: cleanDocuments(data.post.documents),
-      slug,
-      status: "draft" satisfies BlogPostStatus,
-      readingTimeMinutes: estimateReadingTimeMinutes(data.post.bodyMarkdown),
-      viewCount: 0,
-      publishAt: null,
-      publishedAt: null,
-      deletedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-    return { ok: true, id: String(result.insertedId) };
+    const id = await insertDoc(
+      await contentDb(),
+      "blog_posts",
+      {
+        ...data.post,
+        slug,
+        documents: cleanDocuments(data.post.documents),
+        readingTimeMinutes: estimateReadingTimeMinutes(data.post.bodyMarkdown),
+      },
+      { status: "draft" },
+      true,
+    );
+    if (!id) throw new Error("Slug is already in use. Pick another.");
+    return { ok: true, id };
   });
 
 export const updateBlogPost = createServerFn({ method: "POST" })
@@ -190,41 +188,26 @@ export const updateBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "updateBlogPost", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    const _id = new ObjectId(data.id);
-
-    const existing = await db.collection("blogPosts").findOne({ _id });
-    if (!existing) throw new Error("Post not found.");
-
-    const patch: Record<string, unknown> = { ...data.post };
-    if ("documents" in patch) patch.documents = cleanDocuments(patch.documents);
-
-    // Slug immutability: once a post has ever been published, its slug is
-    // locked. Silently ignoring a slug change here (rather than throwing)
-    // means an admin editing other fields on a published post never gets
-    // blocked by a stray/unintended slug diff from the form.
-    if (typeof patch.slug === "string") {
-      if (existing.publishedAt) {
-        delete patch.slug;
-      } else {
-        const slug = slugify(patch.slug as string);
-        const dupe = await db.collection("blogPosts").findOne({ slug, _id: { $ne: _id } }, { projection: { _id: 1 } });
-        if (dupe) throw new Error(`Slug "${slug}" is already in use — pick another.`);
-        patch.slug = slug;
-      }
+    try {
+      await transaction(async (db) => {
+        const existing = await lockedPost(db, data.id);
+        const patch: Row = { ...data.post };
+        if ("documents" in patch) patch.documents = cleanDocuments(patch.documents);
+        if (existing.publishedAt) delete patch.slug;
+        else if ("slug" in patch) {
+          patch.slug = slugify(String(patch.slug ?? ""));
+          if (!patch.slug) throw new Error("Slug is required.");
+        }
+        // Never accept client-supplied reading times or lifecycle fields.
+        delete patch.readingTimeMinutes;
+        if (typeof patch.bodyMarkdown === "string")
+          patch.readingTimeMinutes = estimateReadingTimeMinutes(patch.bodyMarkdown);
+        await changeDoc(db, "blog_posts", data.id, patch, { updatedAt: new Date() });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") throw new Error("Slug is already in use. Pick another.");
+      throw error;
     }
-
-    if (typeof patch.bodyMarkdown === "string") {
-      patch.readingTimeMinutes = estimateReadingTimeMinutes(patch.bodyMarkdown);
-    }
-
-    // "substantiveUpdate" is the editor-ticked box deciding whether this
-    // edit bumps the public "Updated <date>" badge. A typo fix shouldn't
-    // make every reader think the post materially changed.
-    patch.updatedAt = new Date();
-
-    await db.collection("blogPosts").updateOne({ _id }, { $set: patch });
     return { ok: true };
   });
 
@@ -232,12 +215,10 @@ export const listBlogPostsAdmin = createServerFn({ method: "POST" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    const db = await getDb();
-    const rows = await db
-      .collection("blogPosts")
-      .find({ deletedAt: null })
-      .sort({ updatedAt: -1 })
-      .toArray();
+    const rows = await docs(
+      await contentDb(),
+      "select * from public.blog_posts where deleted_at is null order by updated_at desc nulls last,id",
+    );
     return { posts: rows.map(mapDocToAdminPost) };
   });
 
@@ -245,9 +226,7 @@ export const getBlogPostAdmin = createServerFn({ method: "POST" })
   .validator((data: { token: string; id: string }) => data)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    const row = await db.collection("blogPosts").findOne({ _id: new ObjectId(data.id) });
+    const row = await one(await contentDb(), "select * from public.blog_posts where id=$1", [data.id]);
     if (!row) throw new Error("Post not found.");
     return { post: mapDocToAdminPost(row) };
   });
@@ -274,28 +253,7 @@ export const publishBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "publishBlogPost", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    const _id = new ObjectId(data.id);
-    const doc = await db.collection("blogPosts").findOne({ _id });
-    if (!doc) throw new Error("Post not found.");
-    assertPublishReady(doc);
-
-    const now = new Date();
-    await db.collection("blogPosts").updateOne(
-      { _id },
-      {
-        $set: {
-          status: "published" satisfies BlogPostStatus,
-          publishAt: null,
-          updatedAt: now,
-          // Never overwrite an existing publishedAt — that's the post's
-          // one true "went live" timestamp, even across later edits or a
-          // draft→archive→republish cycle.
-          ...(doc.publishedAt ? {} : { publishedAt: now }),
-        },
-      },
-    );
+    await applyLifecycle(data.id, "publish");
     return { ok: true };
   });
 
@@ -314,74 +272,47 @@ export const publishBlogPost = createServerFn({ method: "POST" })
 export type BulkBlogAction = "publish" | "draft" | "archive" | "setFeatured";
 export type BulkBlogResult = { id: string; ok: boolean; error?: string };
 
+async function applyLifecycle(id: string, action: BulkBlogAction | "schedule", pin?: boolean, when?: Date) {
+  return transaction(async (db) => {
+    const doc = await lockedPost(db, id);
+    const now = new Date();
+    const set: Row = {};
+    if (action === "publish" || action === "schedule") {
+      assertPublishReady(doc);
+      if (action === "schedule") {
+        if (!when || !Number.isFinite(when.getTime()) || when.getTime() <= Date.now())
+          throw new Error("Pick a publish time in the future.");
+        Object.assign(set, { status: "scheduled", publishAt: when, updatedAt: now });
+      } else if (doc.status !== "published") {
+        Object.assign(set, { status: "published", publishedAt: doc.publishedAt ?? now, publishAt: null, updatedAt: now });
+      }
+    } else if (action === "draft" || action === "archive") {
+      Object.assign(set, { status: action === "draft" ? "draft" : "archived", publishAt: null, updatedAt: now });
+      pin = false;
+    }
+    await changeDoc(db, "blog_posts", id, { pinned: pin }, set);
+  });
+}
+
 export const bulkUpdateBlogPosts = createServerFn({ method: "POST" })
   .validator((data: { token: string; action: BulkBlogAction; ids: string[]; featuredIds?: string[] }) => data)
   .handler(async ({ data }): Promise<{ results: BulkBlogResult[] }> => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "bulkUpdateBlogPosts", data, "Blog");
     if (!["publish", "draft", "archive", "setFeatured"].includes(data.action)) throw new Error("Unknown action.");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-
     const ids = Array.from(new Set((Array.isArray(data.ids) ? data.ids : []).map(String))).slice(0, 100);
-    if (ids.length === 0) throw new Error("Select at least one post.");
+    if (!ids.length) throw new Error("Select at least one post.");
     const featured = new Set((data.featuredIds ?? []).map(String));
-
     const results: BulkBlogResult[] = [];
-    const objectIds: any[] = [];
     for (const id of ids) {
-      if (/^[a-f0-9]{24}$/i.test(id)) objectIds.push(new ObjectId(id));
-      else results.push({ id, ok: false, error: "Invalid post id." });
-    }
-
-    const docs = await db.collection("blogPosts").find({ _id: { $in: objectIds }, deletedAt: null }).toArray();
-    const byId = new Map(docs.map((d) => [String(d._id), d]));
-
-    for (const id of ids) {
-      if (results.some((r) => r.id === id)) continue; // already failed validation
-      const doc = byId.get(id);
-      if (!doc) {
-        results.push({ id, ok: false, error: "Post not found." });
-        continue;
-      }
       try {
-        const now = new Date();
-        const set: Record<string, unknown> = {};
-
-        if (data.action === "publish") {
-          if (doc.status !== "published") {
-            assertPublishReady(doc);
-            set.status = "published" satisfies BlogPostStatus;
-            set.publishAt = null;
-            set.updatedAt = now;
-            // Same rule as the single publish: the first-ever publish time
-            // is the post's one true "went live" timestamp.
-            if (!doc.publishedAt) set.publishedAt = now;
-          }
-        } else if (data.action === "draft") {
-          set.status = "draft" satisfies BlogPostStatus;
-          set.publishAt = null;
-          set.updatedAt = now;
-        } else if (data.action === "archive") {
-          set.status = "archived" satisfies BlogPostStatus;
-          set.updatedAt = now;
-        }
-
-        // Featured flag. Pin-only changes deliberately don't bump
-        // updatedAt — featuring isn't an edit to the post.
-        if (data.action === "setFeatured" || (data.action === "publish" && data.featuredIds)) {
-          set.pinned = featured.has(id);
-        }
-        // Un-publishing/archiving a post shouldn't leave a stale featured
-        // flag that silently re-appears if it's published again later.
-        if (data.action === "draft" || data.action === "archive") set.pinned = false;
-
-        if (Object.keys(set).length > 0) {
-          await db.collection("blogPosts").updateOne({ _id: doc._id }, { $set: set });
-        }
+        if (!/^[a-f0-9]{24}$/i.test(id)) throw new Error("Invalid post id.");
+        const pin =
+          data.action === "setFeatured" || (data.action === "publish" && data.featuredIds) ? featured.has(id) : undefined;
+        await applyLifecycle(id, data.action, pin);
         results.push({ id, ok: true });
-      } catch (err) {
-        results.push({ id, ok: false, error: err instanceof Error ? err.message : "Failed." });
+      } catch (e) {
+        results.push({ id, ok: false, error: e instanceof Error ? e.message : "Failed." });
       }
     }
     return { results };
@@ -392,22 +323,7 @@ export const scheduleBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "scheduleBlogPost", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    const _id = new ObjectId(data.id);
-    const doc = await db.collection("blogPosts").findOne({ _id });
-    if (!doc) throw new Error("Post not found.");
-    assertPublishReady(doc);
-
-    const when = new Date(data.publishAt);
-    if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
-      throw new Error("Pick a publish time in the future.");
-    }
-
-    await db.collection("blogPosts").updateOne(
-      { _id },
-      { $set: { status: "scheduled" satisfies BlogPostStatus, publishAt: when, updatedAt: new Date() } },
-    );
+    await applyLifecycle(data.id, "schedule", undefined, new Date(data.publishAt));
     return { ok: true };
   });
 
@@ -416,12 +332,7 @@ export const revertBlogPostToDraft = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "revertBlogPostToDraft", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    await db.collection("blogPosts").updateOne(
-      { _id: new ObjectId(data.id) },
-      { $set: { status: "draft" satisfies BlogPostStatus, publishAt: null, updatedAt: new Date() } },
-    );
+    await applyLifecycle(data.id, "draft");
     return { ok: true };
   });
 
@@ -430,12 +341,7 @@ export const archiveBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "archiveBlogPost", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    await db.collection("blogPosts").updateOne(
-      { _id: new ObjectId(data.id) },
-      { $set: { status: "archived" satisfies BlogPostStatus, updatedAt: new Date() } },
-    );
+    await applyLifecycle(data.id, "archive");
     return { ok: true };
   });
 
@@ -448,12 +354,7 @@ export const softDeleteBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "softDeleteBlogPost", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    await db.collection("blogPosts").updateOne(
-      { _id: new ObjectId(data.id) },
-      { $set: { deletedAt: new Date(), updatedAt: new Date() } },
-    );
+    await (await contentDb()).query("update public.blog_posts set deleted_at=now(),updated_at=now() where id=$1", [data.id]);
     return { ok: true };
   });
 
@@ -462,12 +363,7 @@ export const restoreBlogPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
     await logAdminAction(data.token, "restoreBlogPost", data, "Blog");
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    await db.collection("blogPosts").updateOne(
-      { _id: new ObjectId(data.id) },
-      { $set: { deletedAt: null, updatedAt: new Date() } },
-    );
+    await (await contentDb()).query("update public.blog_posts set deleted_at=null,updated_at=now() where id=$1", [data.id]);
     return { ok: true };
   });
 
@@ -480,29 +376,8 @@ export const restoreBlogPost = createServerFn({ method: "POST" })
 // tick is harmless — "publish anything due, whenever we next check," not a
 // promise of exact-time firing.
 export async function publishDueScheduledPosts(): Promise<{ published: number }> {
-  const db = await getDb();
-  const now = new Date();
-  const due = await db
-    .collection("blogPosts")
-    .find({ status: "scheduled", publishAt: { $lte: now }, deletedAt: null })
-    .toArray();
-
-  for (const doc of due) {
-    await db.collection("blogPosts").updateOne(
-      { _id: doc._id },
-      {
-        $set: {
-          status: "published" satisfies BlogPostStatus,
-          publishAt: null,
-          updatedAt: now,
-          ...(doc.publishedAt ? {} : { publishedAt: now }),
-        },
-      },
-    );
-  }
-  return { published: due.length };
+  return publishScheduled();
 }
-
 
 // ─── Free-test popup settings ─────────────────────────────────────────────
 // One document in `blogSettings` (_id "promoPopup") holding the three
@@ -524,7 +399,10 @@ function cleanPromoSettings(raw: any): BlogPromoSettings {
       url: typeof r.url === "string" ? r.url.trim().slice(0, 500) : "",
       title: (typeof r.title === "string" && r.title.trim() ? r.title.trim() : d.title).slice(0, 120),
       message: (typeof r.message === "string" && r.message.trim() ? r.message.trim() : d.message).slice(0, 300),
-      buttonLabel: (typeof r.buttonLabel === "string" && r.buttonLabel.trim() ? r.buttonLabel.trim() : d.buttonLabel).slice(0, 40),
+      buttonLabel: (typeof r.buttonLabel === "string" && r.buttonLabel.trim() ? r.buttonLabel.trim() : d.buttonLabel).slice(
+        0,
+        40,
+      ),
     };
   }
   return out;
@@ -534,9 +412,7 @@ export const getBlogPromoSettingsAdmin = createServerFn({ method: "POST" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    const db = await getDb();
-    const doc = await db.collection("blogSettings").findOne({ _id: "promoPopup" } as any);
-    return { settings: cleanPromoSettings(doc?.settings) };
+    return { settings: cleanPromoSettings(await blogSettings()) };
   });
 
 export const saveBlogPromoSettings = createServerFn({ method: "POST" })
@@ -554,9 +430,11 @@ export const saveBlogPromoSettings = createServerFn({ method: "POST" })
         throw new Error(`${key.toUpperCase()} popup is switched on but has no link.`);
       }
     }
-    const db = await getDb();
-    await db
-      .collection("blogSettings")
-      .updateOne({ _id: "promoPopup" } as any, { $set: { settings, updatedAt: new Date() } }, { upsert: true });
+    await (
+      await contentDb()
+    ).query(
+      "insert into public.blog_settings(id,settings,updated_at) values ('promoPopup',$1,now()) on conflict (id) do update set settings=excluded.settings,updated_at=excluded.updated_at",
+      [JSON.stringify(settings)],
+    );
     return { ok: true };
   });

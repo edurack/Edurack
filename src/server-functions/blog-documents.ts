@@ -10,8 +10,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { adminAuth } from "@/lib/firebase-admin";
-import { getDb } from "@/lib/mongo";
-import { supabase } from "@/lib/supabase";
+import { contentDb, one } from "@/lib/content-db";
+import { published } from "@/lib/blog-db";
 import type { BlogDocument } from "@/lib/blog-types";
 
 const SIGNED_URL_SECONDS = 120;
@@ -20,18 +20,18 @@ async function resolveDownloadUrl(doc: BlogDocument): Promise<string> {
   if (doc.bucket && doc.path) {
     // Preferred: private bucket + service-role key → short-lived signed URL.
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const baseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined);
+    const baseUrl =
+      process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? (import.meta.env.VITE_SUPABASE_URL as string | undefined);
     if (serviceKey && baseUrl) {
       const admin = createClient(baseUrl, serviceKey, { auth: { persistSession: false } });
-      const { data, error } = await admin.storage.from(doc.bucket).createSignedUrl(doc.path, SIGNED_URL_SECONDS, { download: doc.fileName });
+      const { data, error } = await admin.storage
+        .from(doc.bucket)
+        .createSignedUrl(doc.path, SIGNED_URL_SECONDS, { download: doc.fileName });
       if (!error && data?.signedUrl) return data.signedUrl;
     }
-    // Fallback (no service key yet): the public URL. Works only for a public
-    // bucket, and is only as private as that bucket — see db/blog-documents-setup.sql.
-    const { data } = supabase.storage.from(doc.bucket).getPublicUrl(doc.path, { download: doc.fileName });
-    return data.publicUrl;
+    throw new Error("This file could not be signed. Please try again later.");
   }
-  if (doc.externalUrl) return doc.externalUrl;
+  if (doc.externalUrl && /^https:\/\//i.test(doc.externalUrl)) return doc.externalUrl;
   throw new Error("This document isn't available.");
 }
 
@@ -45,21 +45,24 @@ export const getBlogDocumentDownload = createServerFn({ method: "POST" })
       throw new Error("Please log in to download this file.");
     }
 
-    const db = await getDb();
-    // Same "is this post public right now" rule as every other public read.
-    const post = await db.collection("blogPosts").findOne(
-      { slug: data.slug, status: "published", deletedAt: null },
-      { projection: { documents: 1 } },
-    );
+    const db = await contentDb();
+    const post = await one(db, "select id,documents from public.blog_posts where " + published + " and slug=$1", [
+      data.slug,
+    ]);
     const doc = ((post?.documents as BlogDocument[] | undefined) ?? []).find((d) => d.id === data.documentId);
     if (!post || !doc) throw new Error("This document isn't available.");
 
     const url = await resolveDownloadUrl(doc);
 
-    // Fire-and-forget download log (who/what/when) — never blocks or fails the download.
-    db.collection("blogDocumentDownloads")
-      .insertOne({ postId: String(post._id), slug: data.slug, documentId: doc.id, title: doc.title, uid, at: new Date() })
-      .catch(() => {});
-
+    // Await the log so a serverless instance cannot freeze with a pending insert.
+    await db
+      .query("insert into public.blog_document_downloads(post_id,slug,document_id,title,uid) values ($1,$2,$3,$4,$5)", [
+        post._id,
+        data.slug,
+        doc.id,
+        doc.title,
+        uid,
+      ])
+      .catch(() => console.error("[blog] download log failed"));
     return { url, fileName: doc.fileName };
   });

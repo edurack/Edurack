@@ -8,26 +8,29 @@
 // "doesn't exist" apart from "exists but isn't public yet."
 import { createServerFn } from "@tanstack/react-start";
 import { getDb } from "@/lib/mongo";
+import { blogSettings, published, jeePublished, summary, recordBlogView } from "@/lib/blog-db";
+import { contentDb, docs, one, type Sql } from "@/lib/content-db";
 import { getCurrentRequest } from "@/lib/get-request";
-import type { BlogCategory, BlogDocument, BlogPromoAudience, BlogPromoConfig, PublicBlogDocument, PublicBlogPost, PublicBlogPostSummary } from "@/lib/blog-types";
+import type {
+  BlogCategory,
+  BlogDocument,
+  BlogPromoAudience,
+  BlogPromoConfig,
+  PublicBlogDocument,
+  PublicBlogPost,
+  PublicBlogPostSummary,
+} from "@/lib/blog-types";
 import { DEFAULT_BLOG_PROMO_SETTINGS, MAX_FEATURED_POSTS } from "@/lib/blog-types";
 import type { ExamKey } from "@/lib/admin-types";
-import { EMPTY_JEE_LANDING_BLOG, JEE_POST_CLASSIFIER, JEE_UPDATES_CATEGORY, type JeeLandingBlog } from "@/lib/jee-landing-types";
+import { EMPTY_JEE_LANDING_BLOG, JEE_UPDATES_CATEGORY, type JeeLandingBlog } from "@/lib/jee-landing-types";
 
 // Same header-based lookup used for session/device tracking elsewhere
 // (see server-functions/sessions.ts) — the IP is read server-side from
 // the request, never trusted from the client body.
 function getClientIp(): string {
   const request = getCurrentRequest();
-  return (
-    request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    request?.headers.get("x-real-ip") ??
-    "unknown"
-  );
+  return request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? request?.headers.get("x-real-ip") ?? "unknown";
 }
-
-
-const PUBLISHED_FILTER = { status: "published", deletedAt: null } as const;
 
 function toIso(value: unknown): string | null {
   if (value instanceof Date) return value.toISOString();
@@ -90,32 +93,34 @@ const PAGE_SIZE = 12;
 export const listPublishedPosts = createServerFn({ method: "GET" })
   .validator((data: { page?: number; category?: BlogCategory; examKey?: ExamKey } = {}) => data)
   .handler(async ({ data }) => {
-    const db = await getDb();
-    const page = Math.max(1, data.page ?? 1);
-
-    const query: Record<string, unknown> = { ...PUBLISHED_FILTER };
-    if (data.category) query.category = data.category;
-    if (data.examKey) query.examKey = data.examKey;
-
-    const [rows, total, featured] = await Promise.all([
-      db
-        .collection("blogPosts")
-        .find(query)
-        .sort({ publishedAt: -1 })
-        .skip((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .toArray(),
-      db.collection("blogPosts").countDocuments(query),
+    const db = await contentDb();
+    const page = Math.min(1000000, Math.max(1, Math.trunc(Number(data.page)) || 1));
+    const where = published + " and ($1::text is null or category=$1) and ($2::text is null or exam_key=$2)";
+    const filters = [data.category || null, data.examKey || null];
+    const [rows, count, featured] = await Promise.all([
+      docs(
+        db,
+        "select " +
+          summary +
+          " from public.blog_posts where " +
+          where +
+          " order by published_at desc nulls last,id limit $3 offset $4",
+        [...filters, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+      ),
+      one(db, "select count(*)::int n from public.blog_posts where " + where, filters),
       page === 1 && !data.category && !data.examKey
-        ? db
-            .collection("blogPosts")
-            .find({ ...PUBLISHED_FILTER, pinned: true })
-            .sort({ publishedAt: -1 })
-            .limit(MAX_FEATURED_POSTS)
-            .toArray()
+        ? docs(
+            db,
+            "select " +
+              summary +
+              " from public.blog_posts where " +
+              published +
+              " and pinned order by published_at desc nulls last,id limit $1",
+            [MAX_FEATURED_POSTS],
+          )
         : Promise.resolve([]),
     ]);
-
+    const total = count?.n ?? 0;
     return {
       posts: rows.map(mapToSummary),
       featured: featured.map(mapToSummary),
@@ -129,43 +134,42 @@ export const listPublishedPosts = createServerFn({ method: "GET" })
 export const getPublishedPostBySlug = createServerFn({ method: "GET" })
   .validator((data: { slug: string }) => data)
   .handler(async ({ data }) => {
-    const db = await getDb();
-    const row = await db.collection("blogPosts").findOne({ slug: data.slug, ...PUBLISHED_FILTER });
+    const row = await one(await contentDb(), "select * from public.blog_posts where " + published + " and slug=$1", [
+      data.slug,
+    ]);
     if (!row) return { post: null };
     return { post: mapToFull(row) };
   });
 
 // ─── JEE Main 2027 landing page ───────────────────────────────────────────
 // The two article blocks on /jee-main-2027: "Latest updates" (JEE posts in the Exam News category) and
-// "Preparation guides" (every other JEE post, never repeating one already shown above). Same PUBLISHED_FILTER as
+// "Preparation guides" (every other JEE post, never repeating one already shown above). Same publication filter as
 // every read in this file, so a draft, scheduled, archived or soft-deleted post can never appear here — and a post
 // drops out the moment it is unpublished (the next uncached read no longer matches it). bodyMarkdown is never loaded.
 // A failure returns an empty result: the landing page must still render without its article blocks.
-const JEE_POST_FILTER = { ...PUBLISHED_FILTER, ...JEE_POST_CLASSIFIER };
 const clampInt = (v: unknown, min: number, max: number, fallback: number) => {
   const n = Math.trunc(Number(v));
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
-export async function loadJeeBlogSections(opts: { updatesLimit?: number; guidesLimit?: number } = {}): Promise<JeeLandingBlog> {
+export async function loadJeeBlogSections(
+  opts: { updatesLimit?: number; guidesLimit?: number } = {},
+): Promise<JeeLandingBlog> {
   try {
-    const db = await getDb();
-    const col = db.collection("blogPosts");
-    const updatesLimit = clampInt(opts.updatesLimit, 1, 6, 3);
-    const guidesLimit = clampInt(opts.guidesLimit, 1, 6, 3);
-
-    const [updateRows, total] = await Promise.all([
-      col.find({ ...JEE_POST_FILTER, category: JEE_UPDATES_CATEGORY }).project({ bodyMarkdown: 0 }).sort({ publishedAt: -1 }).limit(updatesLimit).toArray(),
-      col.countDocuments(JEE_POST_FILTER),
+    const db = await contentDb();
+    const sql = "select " + summary + " from public.blog_posts where " + jeePublished;
+    const [updateRows, count] = await Promise.all([
+      docs(db, sql + " and category=$1 order by published_at desc nulls last,id limit $2", [
+        JEE_UPDATES_CATEGORY,
+        clampInt(opts.updatesLimit, 1, 6, 3),
+      ]),
+      one(db, "select count(*)::int n from public.blog_posts where " + jeePublished),
     ]);
-    const guideRows = await col
-      .find({ ...JEE_POST_FILTER, _id: { $nin: updateRows.map((r: any) => r._id) } })
-      .project({ bodyMarkdown: 0 })
-      .sort({ publishedAt: -1 })
-      .limit(guidesLimit)
-      .toArray();
-
-    return { updates: updateRows.map(mapToSummary), guides: guideRows.map(mapToSummary), total };
+    const guideRows = await docs(db, sql + " and id<>all($1::text[]) order by published_at desc nulls last,id limit $2", [
+      updateRows.map((r) => r._id),
+      clampInt(opts.guidesLimit, 1, 6, 3),
+    ]);
+    return { updates: updateRows.map(mapToSummary), guides: guideRows.map(mapToSummary), total: count?.n ?? 0 };
   } catch (e) {
     console.error("[blog-public] JEE landing posts failed:", e);
     return EMPTY_JEE_LANDING_BLOG;
@@ -173,44 +177,23 @@ export async function loadJeeBlogSections(opts: { updatesLimit?: number; guidesL
 }
 
 // Shared by listRelatedPosts and getBlogSidebarData.
-async function queryRelated(db: any, ObjectId: any, data: { postId: string; category: BlogCategory; examKey?: ExamKey | null }) {
-  // Same category first; top up with same-exam posts if the category
-  // alone doesn't yield enough — a niche category (e.g. ipmatStrategy)
-  // shouldn't leave the rail looking sparse when there's decent
-  // same-exam content available instead.
-  const byCategory = await db
-    .collection("blogPosts")
-    .find({ ...PUBLISHED_FILTER, category: data.category, _id: { $ne: new ObjectId(data.postId) } })
-    .project({ bodyMarkdown: 0 })
-    .sort({ publishedAt: -1 })
-    .limit(4)
-    .toArray();
-
-  let combined = byCategory;
-  if (combined.length < 4 && data.examKey) {
-    const seen = new Set(combined.map((r: any) => String(r._id)));
-    const byExam = await db
-      .collection("blogPosts")
-      .find({
-        ...PUBLISHED_FILTER,
-        examKey: data.examKey,
-        _id: { $ne: new ObjectId(data.postId), $nin: [...seen].map((id) => new ObjectId(id as string)) },
-      })
-      .project({ bodyMarkdown: 0 })
-      .sort({ publishedAt: -1 })
-      .limit(4 - combined.length)
-      .toArray();
-    combined = [...combined, ...byExam];
-  }
-  return combined.slice(0, 4).map(mapToSummary);
+async function queryRelated(db: Sql, data: { postId: string; category: BlogCategory; examKey?: ExamKey | null }) {
+  const rows = await docs(
+    db,
+    "select " +
+      summary +
+      " from public.blog_posts where " +
+      published +
+      " and id<>$1 and (category=$2 or exam_key=$3) order by (category=$2) desc nulls last,published_at desc nulls last,id limit 4",
+    [data.postId, data.category, data.examKey ?? null],
+  );
+  return rows.map(mapToSummary);
 }
 
 export const listRelatedPosts = createServerFn({ method: "GET" })
   .validator((data: { postId: string; category: BlogCategory; examKey?: ExamKey | null }) => data)
   .handler(async ({ data }) => {
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    return { posts: await queryRelated(db, ObjectId, data) };
+    return { posts: await queryRelated(await contentDb(), data) };
   });
 
 // ─── Blog post sidebar ────────────────────────────────────────────────────
@@ -222,17 +205,21 @@ export const listRelatedPosts = createServerFn({ method: "GET" })
 export const getBlogSidebarData = createServerFn({ method: "GET" })
   .validator((data: { postId: string; category: BlogCategory; examKey?: ExamKey | null }) => data)
   .handler(async ({ data }) => {
-    const { ObjectId } = await import("mongodb");
-    const db = await getDb();
-    const exclude = new ObjectId(data.postId);
-
+    const db = await contentDb();
     const [related, latestRows, categoryRows, thisPost] = await Promise.all([
-      queryRelated(db, ObjectId, data),
-      db.collection("blogPosts").find({ ...PUBLISHED_FILTER, _id: { $ne: exclude } }).project({ bodyMarkdown: 0 }).sort({ publishedAt: -1 }).limit(5).toArray(),
-      db.collection("blogPosts").aggregate([{ $match: PUBLISHED_FILTER }, { $group: { _id: "$category", n: { $sum: 1 } } }]).toArray(),
-      db.collection("blogPosts").findOne({ _id: exclude }, { projection: { title: 1, tags: 1 } }),
+      queryRelated(db, data),
+      docs(
+        db,
+        "select " +
+          summary +
+          " from public.blog_posts where " +
+          published +
+          " and id<>$1 order by published_at desc nulls last,id limit 5",
+        [data.postId],
+      ),
+      docs(db, "select category as id,count(*)::int n from public.blog_posts where " + published + " group by category"),
+      one(db, "select title,tags from public.blog_posts where " + published + " and id=$1", [data.postId]),
     ]);
-
     // NEET chapter pages this post is about + the most repeated topics, so a crawler on
     // a post can reach the weightage pages. Blueprint data stays server-side (dynamic import).
     const { neetLinksForPost } = await import("@/lib/blog-links-server");
@@ -244,14 +231,15 @@ export const getBlogSidebarData = createServerFn({ method: "GET" })
     });
 
     // "Most read" skips anything already shown under "Latest" so the two lists never repeat.
-    const popularRows = await db
-      .collection("blogPosts")
-      .find({ ...PUBLISHED_FILTER, _id: { $nin: [exclude, ...latestRows.map((r: any) => r._id)] } })
-      .project({ bodyMarkdown: 0 })
-      .sort({ viewCount: -1, publishedAt: -1 })
-      .limit(5)
-      .toArray();
-
+    const popularRows = await docs(
+      db,
+      "select " +
+        summary +
+        " from public.blog_posts where " +
+        published +
+        " and id<>all($1::text[]) order by view_count desc,published_at desc nulls last,id limit 5",
+      [[data.postId, ...latestRows.map((r) => r._id)]],
+    );
     return {
       related,
       latest: latestRows.map(mapToSummary),
@@ -264,61 +252,11 @@ export const getBlogSidebarData = createServerFn({ method: "GET" })
     };
   });
 
-// Throttled to once per (post, browser) per call from the client — the
-// client only calls this once per page view (see routes/blog/$slug.tsx),
-// so no server-side session tracking is needed for this simple a counter.
-// Good enough for an admin-facing "top posts" sort; not meant to survive
-// deliberate refresh-spam the way a real analytics pipeline would guard
-// against.
-// De-duplicated by IP, read server-side from the request headers — never
-// trusted from the client body, since a client could otherwise claim any
-// IP it likes and inflate the count. The client still only calls this
-// once per page view (see routes/blog/$slug.tsx), but the dedup is what
-// actually stops the same visitor refreshing (or a bot hitting the page
-// on a loop) from moving the number: a doc is written to blogPostViews
-// keyed on (slug, ip), and the post's viewCount is only incremented the
-// first time that pair is seen. Good enough for an admin-facing "top
-// posts" / unique-visitor sort; a visitor behind a shared or rotating IP
-// (office NAT, mobile carrier, VPN) will still only ever count once from
-// that address — the standard, accepted trade-off of IP-based counting,
-// not meant to replace a real analytics pipeline with cookies/device IDs.
+// Only the first visit per public slug and IP increases the public view count.
 export const incrementBlogViewCount = createServerFn({ method: "POST" })
   .validator((data: { slug: string }) => data)
   .handler(async ({ data }) => {
-    const db = await getDb();
-    const ip = getClientIp();
-    const userAgent = getCurrentRequest()?.headers.get("user-agent") ?? "unknown";
-    const now = new Date();
-
-    // Only count a post that's actually public right now — same rule as
-    // every other read in this file.
-    const post = await db.collection("blogPosts").findOne(
-      { slug: data.slug, ...PUBLISHED_FILTER },
-      { projection: { _id: 1 } },
-    );
-    if (!post) return { ok: true };
-
-    const viewResult = await db.collection("blogPostViews").updateOne(
-      { slug: data.slug, ip },
-      {
-        $setOnInsert: { slug: data.slug, ip, userAgent, firstViewedAt: now },
-        $set: { lastViewedAt: now },
-        $inc: { hitCount: 1 },
-      },
-      { upsert: true },
-    );
-
-    // upsertedCount === 1 means this (slug, ip) pair didn't exist before
-    // this call — i.e. this is the first time this IP has viewed this
-    // post, so it's the moment (and the only moment) the public counter
-    // moves.
-    if (viewResult.upsertedCount > 0) {
-      await db.collection("blogPosts").updateOne(
-        { slug: data.slug, ...PUBLISHED_FILTER },
-        { $inc: { viewCount: 1 } },
-      );
-    }
-
+    await recordBlogView(data.slug, getClientIp(), getCurrentRequest()?.headers.get("user-agent") ?? "unknown");
     return { ok: true };
   });
 
@@ -344,14 +282,11 @@ function usablePromo(c: any): BlogPromoConfig | null {
 export const getBlogPromoPopup = createServerFn({ method: "GET" })
   .validator((data: { audience: BlogPromoAudience }) => data)
   .handler(async ({ data }) => {
-    const db = await getDb();
-    const doc = await db.collection("blogSettings").findOne({ _id: "promoPopup" } as any);
-    const s = doc?.settings ?? {};
+    const s = (await blogSettings()) ?? {};
     const audience: BlogPromoAudience = ["jee", "neet", "general"].includes(data.audience) ? data.audience : "general";
     const popup = usablePromo(s[audience]) ?? (audience !== "general" ? usablePromo(s.general) : null);
     return { popup };
   });
-
 
 // ─── Callback request from a blog page ────────────────────────────────────
 // Writes into the SAME `callbackRequests` collection the /contact form uses,
@@ -384,7 +319,8 @@ export const requestBlogCallback = createServerFn({ method: "POST" })
     if (name.length < 2) throw new Error("Please enter your name.");
     if (!/^[6-9]\d{9}$/.test(data.mobileNumber ?? "")) throw new Error("Enter a valid 10-digit mobile number.");
     if (!(BLOG_CALLBACK_EXAMS as readonly string[]).includes(data.examTrack)) throw new Error("Select your target exam.");
-    if (!(BLOG_CALLBACK_CLASSES as readonly string[]).includes(data.academicClass)) throw new Error("Select your current class.");
+    if (!(BLOG_CALLBACK_CLASSES as readonly string[]).includes(data.academicClass))
+      throw new Error("Select your current class.");
 
     const slug = (data.postSlug ?? "").replace(/[^a-z0-9-]/gi, "").slice(0, 80);
     const db = await getDb();

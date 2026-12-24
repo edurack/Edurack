@@ -11,7 +11,7 @@ export default defineConfig({
       // Vite/Rolldown version — plain package names are fine here since
       // Vite resolves externals at the package level (covers subpaths
       // like "firebase-admin/app" automatically).
-      external: ["firebase-admin", "google-auth-library", "node-fetch", "mongodb", "bson"],
+      external: ["firebase-admin", "google-auth-library", "node-fetch", "mongodb", "bson", "pg"],
     },
     build: {
       rollupOptions: {
@@ -23,6 +23,7 @@ export default defineConfig({
           /^google-auth-library(\/.*)?$/,
           /^node-fetch(\/.*)?$/,
           /^mongodb(\/.*)?$/,
+          /^pg(\/.*)?$/,
           /^bson(\/.*)?$/,
         ],
       },

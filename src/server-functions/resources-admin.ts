@@ -1,6 +1,6 @@
 // Admin → Free Resources: upload/manage the files and see who is downloading them.
 import { createServerFn } from "@tanstack/react-start";
-import { getDb } from "@/lib/mongo";
+import { changeDoc, contentDb, insertDoc, docs } from "@/lib/content-db";
 import { logAdminAction, requireTeamAdmin } from "@/lib/team-core";
 import { buildResourceStats, cleanInput, toAdmin, uniqueDownloadersByResource } from "@/lib/resource-core";
 import type { AdminResource, ResourceInput, ResourceStats } from "@/lib/resource-types";
@@ -11,13 +11,13 @@ export const adminListResources = createServerFn({ method: "POST" })
   .validator((data: { token: string }) => data)
   .handler(async ({ data }): Promise<{ items: AdminResource[]; stats: ResourceStats }> => {
     await requireTeamAdmin(data.token);
-    const db = await getDb();
-    const [docs, unique, stats] = await Promise.all([
-      db.collection("resources").find({ deletedAt: null }).sort({ createdAt: -1 }).limit(500).toArray(),
+    const db = await contentDb();
+    const [items, unique, stats] = await Promise.all([
+      docs(db, "select * from public.free_resources where deleted_at is null order by created_at desc,id limit 500"),
       uniqueDownloadersByResource(),
       buildResourceStats(),
     ]);
-    return { items: docs.map((d) => toAdmin(d, unique.get(String(d._id)) ?? 0)), stats };
+    return { items: items.map((d) => toAdmin(d, unique.get(String(d._id)) ?? 0)), stats };
   });
 
 export const adminCreateResource = createServerFn({ method: "POST" })
@@ -26,10 +26,9 @@ export const adminCreateResource = createServerFn({ method: "POST" })
     await requireTeamAdmin(data.token);
     await logAdminAction(data.token, "createResource", { title: data.input?.title, exam: data.input?.exam }, MODULE);
     const clean = cleanInput(data.input);
-    const db = await getDb();
-    const now = new Date();
-    const r = await db.collection("resources").insertOne({ ...clean, downloadCount: 0, lastDownloadedAt: null, createdAt: now, updatedAt: now, deletedAt: null });
-    return { id: String(r.insertedId) };
+    const db = await contentDb();
+    const id = await insertDoc(db, "free_resources", clean);
+    return { id: String(id) };
   });
 
 export const adminUpdateResource = createServerFn({ method: "POST" })
@@ -37,12 +36,9 @@ export const adminUpdateResource = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireTeamAdmin(data.token);
     await logAdminAction(data.token, "updateResource", { title: data.input?.title, exam: data.input?.exam }, MODULE);
-    const { ObjectId } = await import("mongodb");
     if (!/^[a-f0-9]{24}$/i.test(data.id)) throw new Error("Resource not found.");
     const clean = cleanInput(data.input);
-    const db = await getDb();
-    const r = await db.collection("resources").updateOne({ _id: new ObjectId(data.id), deletedAt: null }, { $set: { ...clean, updatedAt: new Date() } });
-    if (!r.matchedCount) throw new Error("Resource not found.");
+    await changeDoc(await contentDb(), "free_resources", data.id, clean, { updatedAt: new Date() });
     return { ok: true };
   });
 
@@ -51,10 +47,14 @@ export const adminSetResourcePublished = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireTeamAdmin(data.token);
     await logAdminAction(data.token, "setResourcePublished", { id: data.id, published: !!data.published }, MODULE);
-    const { ObjectId } = await import("mongodb");
     if (!/^[a-f0-9]{24}$/i.test(data.id)) throw new Error("Resource not found.");
-    const db = await getDb();
-    await db.collection("resources").updateOne({ _id: new ObjectId(data.id), deletedAt: null }, { $set: { published: !!data.published, updatedAt: new Date() } });
+    await changeDoc(
+      await contentDb(),
+      "free_resources",
+      data.id,
+      { published: !!data.published },
+      { updatedAt: new Date() },
+    );
     return { ok: true };
   });
 
@@ -64,9 +64,13 @@ export const adminDeleteResource = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireTeamAdmin(data.token);
     await logAdminAction(data.token, "deleteResource", { id: data.id }, MODULE);
-    const { ObjectId } = await import("mongodb");
     if (!/^[a-f0-9]{24}$/i.test(data.id)) throw new Error("Resource not found.");
-    const db = await getDb();
-    await db.collection("resources").updateOne({ _id: new ObjectId(data.id) }, { $set: { deletedAt: new Date(), published: false } });
+    await changeDoc(
+      await contentDb(),
+      "free_resources",
+      data.id,
+      { published: false },
+      { deletedAt: new Date(), updatedAt: new Date() },
+    );
     return { ok: true };
   });

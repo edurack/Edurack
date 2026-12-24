@@ -38,3 +38,9 @@ dist-ssr
 .env
 .env.production
 .env.local
+
+# Local database connection material
+*.crt
+*.pem
+*.key
+supabase/.temp/
