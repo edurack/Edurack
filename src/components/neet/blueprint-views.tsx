@@ -38,7 +38,7 @@ function Page({ children }: { children: ReactNode }) {
   return (
     <>
       <SiteHeader backLabel="Back to home" />
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:py-14">{children}</main>
+      <main className="er-guide mx-auto max-w-5xl px-4 py-10 sm:py-14">{children}</main>
       <SiteFooter />
     </>
   );

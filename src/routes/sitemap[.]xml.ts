@@ -24,6 +24,7 @@ export const Route = createFileRoute("/sitemap.xml")({
             ncertPages = await countNcertSitemapPages(db);
           } catch (err) {
             // A problem on the NCERT side must never take the whole index down.
+            degraded = true;
             console.error("[sitemap] ncert page count failed:", err);
           }
         } catch (err) {

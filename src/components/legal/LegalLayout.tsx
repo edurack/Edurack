@@ -22,7 +22,7 @@ export function LegalLayout({ icon: Icon, eyebrow, title, lastUpdated, children 
       <SiteHeader />
 
       <main>
-        <section className="py-14 sm:py-16">
+        <section className="er-story py-14 sm:py-16">
           <div className={WRAP}>
             <Rise className="mx-auto max-w-3xl text-center">
               <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">

@@ -1,3 +1,4 @@
+import { BrandLink } from "@/components/shared/brand-link";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { IconArrowLeft as ArrowLeft, IconArrowRight as ArrowRight, IconCircleCheck as CheckCircle2, IconEye as Eye, IconKey as KeyRound, IconLoader2 as Loader2, IconLock as Lock, IconMail as Mail } from "@tabler/icons-react";
@@ -113,9 +114,10 @@ function ForgotPasswordPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
+    <div className="er-entry relative min-h-screen overflow-hidden">
 
       <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
+        <BrandLink className="mb-6" />
         <div className="mb-6 w-full max-w-xl">
           <Link to="/auth" className="clay-chip inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-foreground/80 transition hover:text-foreground">
             <ArrowLeft className="h-4 w-4" />

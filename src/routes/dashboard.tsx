@@ -1,3 +1,4 @@
+import { IconNotebook } from "@tabler/icons-react";
 import { MentorshipCompactCard, type UpNextInfo } from "@/components/today-card";
 import { PracticePerformanceCard } from "@/components/dashboard/practice-performance-card";
 import { PrepSetupCard } from "@/components/dashboard/prep-setup-card";
@@ -458,12 +459,12 @@ function DashboardPage() {
   const exploreTabs = [...(track ? [["forYou", "For you"] as const] : []), ["series", "Test series"] as const, ["mentorship", "Mentorships"] as const];
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="er-campus min-h-screen">
       <AppHeader user={user} displayName={profile?.fullName} />
-      <div className="mx-auto flex max-w-7xl gap-10 px-4 sm:px-6">
+      <div className="mx-auto flex max-w-7xl gap-5 px-4 sm:px-6 lg:gap-8">
         {/* ── Sidebar (desktop) ─────────────────────────────── */}
-        <aside className="sticky top-24 hidden h-[calc(100vh-7rem)] w-56 shrink-0 flex-col justify-between py-8 md:flex">
-          <nav className="space-y-1">
+        <aside className="er-rail sticky top-24 mt-6 hidden h-fit max-h-[calc(100dvh-7rem)] w-56 shrink-0 flex-col gap-5 overflow-y-auto p-3 md:flex lg:w-60">
+          <nav aria-label="Practice and learning" className="space-y-1">
             <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-foreground/55">Practice</p>
             <Link to="/pyq" className="mb-3 flex min-h-12 items-center gap-3 rounded-2xl bg-gradient-to-r from-primary to-primary/80 px-3 text-sm font-extrabold text-primary-foreground shadow-md transition-transform hover:-translate-y-0.5">
               <ClipboardList className="h-5 w-5" />PYQ Practice
@@ -477,13 +478,13 @@ function DashboardPage() {
             </Link>
             <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-foreground/55">Learn and book</p>
             {nav.map((n) => (
-              <button key={n.key} type="button" onClick={() => { setView(n.key); setQuery(""); }} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-bold transition-colors ${view === n.key ? "bg-primary/15 text-primary ring-1 ring-primary/25" : "text-foreground/80 hover:bg-secondary hover:text-foreground"}`}>
+              <button key={n.key} type="button" aria-current={view === n.key ? "page" : undefined} onClick={() => { setView(n.key); setQuery(""); }} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-bold transition-colors ${view === n.key ? "bg-secondary text-primary" : "text-foreground/80 hover:bg-secondary hover:text-foreground"}`}>
                 <n.icon className="h-5 w-5" />{n.label}
                 {n.badge != null && <span className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[11px] text-primary-foreground">{n.badge}</span>}
               </button>
             ))}
           </nav>
-          <nav className="space-y-1 border-t border-border pt-4">
+          <nav aria-label="Your account" className="space-y-1 border-t border-border pt-4">
             <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-foreground/55">Your account</p>
             {([["/my-sessions", "My bookings", CalendarDays], ["/purchases", "Purchases", Receipt], ["/tickets", "Support", LifeBuoy], ["/profile", "Profile", GraduationCap]] as const).map(([to, label, Icon]) => (
               <Link key={to} to={to} className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground"><Icon className="h-4 w-4" />{label}</Link>
@@ -495,13 +496,14 @@ function DashboardPage() {
         <main className="min-w-0 flex-1 pb-28 pt-6 md:pb-12 md:pt-8">
           {/* The overview is one calm column (56rem); the other views keep the full width. */}
           <div className={view === "home" ? "mx-auto w-full max-w-4xl" : undefined}>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="er-dashboard-heading flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
-              <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">{view === "home" && firstName ? (<>{greet}, <span className="text-primary">{firstName}</span></>) : title}</h1>
+              {view === "home" && <p className="mb-1 text-sm font-semibold text-primary">My dashboard</p>}
+              <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">{view === "home" && firstName ? (<>{greet}, <em className="er-script text-primary">{firstName}</em></>) : title}</h1>
             </div>
             <label className="flex min-h-12 w-full items-center gap-3 rounded-full border border-foreground/15 bg-card px-4 transition-colors focus-within:border-primary sm:max-w-xs">
               <Search className="h-4 w-4 shrink-0 text-foreground/70" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search mentors, courses, tests…" className="w-full bg-transparent text-[15px] placeholder:text-foreground/55 focus:outline-none" />
+              <input aria-label="Search mentors, courses and tests" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search mentors, courses, tests…" className="w-full bg-transparent text-[15px] placeholder:text-foreground/55 focus:outline-none" />
               {hasQuery && <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-foreground/70 hover:bg-secondary"><X className="h-4 w-4" /></button>}
             </label>
           </div>
@@ -573,7 +575,7 @@ function DashboardPage() {
       </div>
 
       {/* ── Bottom tab bar (phones) ─────────────────────────── */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background/95 backdrop-blur-xl md:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <nav aria-label="Dashboard views" className="er-bottom-bar fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background/95 backdrop-blur-xl md:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         {nav.map((n) => (
           <button key={n.key} type="button" onClick={() => { setView(n.key); setQuery(""); window.scrollTo({ top: 0 }); }} aria-current={view === n.key} className={`relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-bold transition-colors ${view === n.key ? "text-primary" : "text-foreground/65"}`}>
                         <span className={`relative grid h-8 w-14 place-items-center rounded-full transition-colors ${view === n.key ? "bg-primary/15" : ""}`}><n.icon className="h-6 w-6" />{n.badge != null && <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground">{n.badge}</span>}</span>
@@ -589,7 +591,7 @@ function DashboardPage() {
 // One calm column. Flat cards: no shadows, one hairline (border-foreground/10), at most one soft tint each, no boxes inside boxes.
 function Panel({ title, icon, action, children, className = "" }: { title: string; icon?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`min-w-0 rounded-2xl border border-foreground/10 bg-card p-5 sm:p-6 ${className}`}>
+    <section className={`er-panel min-w-0 rounded-2xl border border-foreground/10 bg-card p-5 sm:p-6 ${className}`}>
       <div className="mb-3 flex min-h-11 items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 font-display text-base font-bold tracking-tight">{icon && <span className="text-foreground/70" aria-hidden>{icon}</span>}{title}</h2>
         {action}
@@ -679,16 +681,16 @@ function Overview({ upcoming, bookingsLoaded, perf, stats, statsFailed, reloadSt
   const shortcut = "flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-foreground/10 px-3.5 text-[13px] font-semibold text-foreground transition-colors hover:border-foreground/30 last:col-span-2 sm:last:col-span-1";
 
   return (
-    <div className="space-y-10 sm:space-y-12">
+    <div className="space-y-7 sm:space-y-9">
       {/* 1. Where to start: goal + numbers, one "continue" button, a soft tile per subject. A brand-new student gets one button. */}
       <div className="space-y-6">
         <PyqHero stats={stats} statsFailed={statsFailed} />
       </div>
 
       <nav aria-label="Study shortcuts" className="grid grid-cols-3 gap-2 text-center text-sm font-bold text-primary">
-        <Link className="rounded-2xl border border-border px-1 py-4 hover:bg-secondary" to="/pyq">Chapters</Link>
-        <Link className="rounded-2xl border border-border px-1 py-4 hover:bg-secondary" to="/notebook">Notebook</Link>
-        <Link className="rounded-2xl border border-border px-1 py-4 hover:bg-secondary" to="/pyq-drill">Quick mock</Link>
+        <Link to="/pyq"><ClipboardList size={19} aria-hidden />Chapters</Link>
+        <Link to="/notebook"><IconNotebook size={19} aria-hidden />Notebook</Link>
+        <Link to="/pyq-drill"><Clock size={19} aria-hidden />Quick mock</Link>
       </nav>
       {!isNew && <PracticePerformanceCard stats={stats} failed={statsFailed} onRetry={reloadStats} targetExam={profile?.targetExam} tests={perf} />}
       {!isNew && <QuickMockCard status={qmStatus} loaded={qmLoaded} exam={profile?.targetExam} source="dashboard" />}

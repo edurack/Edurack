@@ -504,7 +504,7 @@ export function PyqPractice({ authReturn, resumePreview, subject, chapter, topic
               </span>
               <StatusPill status={result ? (result.isCorrect ? "correct" : result.revealed ? "revealed" : "wrong") : q.status} />
             </div>
-            <div className="h-1 overflow-hidden rounded-full bg-foreground/10">
+            <div className="h-1.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Question progress" aria-valuenow={idx + 1} aria-valuemin={1} aria-valuemax={questions.length}>
               <div
                 className="h-full rounded-full bg-[var(--sky-deep)] transition-[width] duration-300 motion-reduce:transition-none"
                 style={{ width: `${((idx + 1) / questions.length) * 100}%` }}
@@ -521,7 +521,7 @@ export function PyqPractice({ authReturn, resumePreview, subject, chapter, topic
             )}
           </div>
 
-          <article key={q.id} className="clay p-4 animate-in fade-in slide-in-from-right-2 duration-200 motion-reduce:animate-none sm:p-6">
+          <article key={q.id} className="er-question clay p-4 animate-in fade-in slide-in-from-right-2 duration-200 motion-reduce:animate-none sm:p-6">
             {/* Where this question came from — e.g. "JEE MAINS 2022 29 JUNE SHIFT 2" */}
             <div className="flex items-start justify-between gap-2">
               <p className="inline-flex max-w-full rounded-full bg-[var(--sky-soft)] px-3 py-1 text-[13px] font-bold uppercase leading-snug tracking-wide text-foreground">

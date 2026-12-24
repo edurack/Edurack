@@ -53,8 +53,8 @@ function NotebookPage() {
   return (
     <div className="relative min-h-screen overflow-hidden">
       <AppHeader user={user} />
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
-        <h1 className="font-display text-2xl font-bold text-foreground sm:text-3xl">My notebook</h1>
+      <main className="er-study mx-auto max-w-3xl px-4 py-6 sm:px-6">
+        <h1 className="font-display text-2xl font-bold text-foreground sm:text-3xl">My <em className="er-script text-primary">notebook</em></h1>
         <p className="mt-1 text-sm text-foreground/60">
           Questions you got wrong come back after {REVIEW_INTERVAL_DAYS.join(", ")} days, so they actually stick. Retry them first; the solution opens after you answer.
         </p>

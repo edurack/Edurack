@@ -157,13 +157,12 @@ function MySessionsPage() {
   return (
     <div className="min-h-screen bg-background">
       <AppHeader user={user} />
-      <main className="mx-auto max-w-3xl px-4 pb-16 pt-4 sm:px-6">
+      <main className="er-study mx-auto max-w-3xl px-4 pb-16 pt-4 sm:px-6">
         <Link to="/dashboard" className="inline-flex min-h-11 items-center text-sm font-semibold text-muted-foreground hover:text-foreground">
           ← Dashboard
         </Link>
         <h1 className="mt-2 font-display text-4xl leading-[1.05] tracking-tight sm:text-5xl">
-          <span className="block font-light">Your</span>
-          <span className="block font-extrabold">sessions</span>
+          Your <em className="er-script text-primary">sessions</em>
         </h1>
 
         {notice && (

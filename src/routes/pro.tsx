@@ -1,7 +1,8 @@
+import { PageIntro } from "@/components/shared/page-intro";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { IconChevronDown as ChevronDown } from "@tabler/icons-react";
 import { Sparkles } from "lucide-react";
-import { SITE_URL, breadcrumbJsonLd, noindexHead, pageHead } from "@/lib/seo";
+import { SITE_URL, breadcrumbJsonLd, pageHead } from "@/lib/seo";
 import { CUSTOM_DRILL_COUNTS, PRO_FEATURES, PRO_FEATURE_KEYS } from "@/lib/pro";
 import { getPublicProOffer } from "@/server-functions/pro-public";
 import { ProPlanCards, rupees } from "@/components/pro/pro-plan-cards";
@@ -18,8 +19,11 @@ export const Route = createFileRoute("/pro")({
   },
   head: ({ loaderData }) => {
     const offer = loaderData?.offer;
-    // No published plan = nothing is for sale, so there's nothing for search engines to index.
-    if (!offer || offer.plans.length === 0) return noindexHead("Edurack Pro");
+    // Keep the feature guide and FAQs available without inventing an offer.
+    if (!offer?.plans.length) return pageHead({
+      title:"Edurack Pro features and plans",path:"/pro",
+      description:"Learn how timed mocks, custom question sets and revision work in Edurack Pro. Check plan availability and frequently asked questions.",
+    });
     const prices = offer.plans.map((p) => p.price);
     return pageHead({
       title: "Edurack Pro: Custom NEET Mock Drills",
@@ -72,7 +76,7 @@ function ProPage() {
     <div className="min-h-screen bg-background">
       <SiteHeader />
       <main>
-        <section className="py-12 sm:py-16">
+        <section className="er-catalog pb-16 pt-6">
           <div className={WRAP}>
             <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
               <Link to="/" className="hover:text-foreground hover:underline">
@@ -82,20 +86,9 @@ function ProPage() {
               <span className="font-semibold text-foreground">Edurack Pro</span>
             </nav>
 
-            <div className="mt-5 max-w-3xl">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">
-                <Sparkles className="h-4 w-4" aria-hidden />
-                Edurack Pro
-              </div>
-              <h1 className="mt-5 font-display text-4xl leading-[1.05] tracking-tight text-foreground sm:text-5xl">
-                <span className="block font-light">Build your own mock drill.</span>
-                <span className="block font-extrabold">Practise exactly what you need.</span>
-              </h1>
-              <p className="mt-4 text-muted-foreground">
-                Pick the chapter or topic, the difficulty, the paper years and how many questions, then solve it in real timed CBT mode. Pro also removes the daily cap on timed drills.
-                Everything else on Edurack stays free.
-              </p>
-            </div>
+            <PageIntro label="Edurack Pro" title="Mock tests," accent="your way." icon={<Sparkles size={16} aria-hidden />}>
+              Choose a topic, difficulty, paper years and question count. Practise in timed CBT mode without a daily limit on drills.
+            </PageIntro>
 
             {proFeatures.length > 0 && (
               <ul className="mt-8 grid max-w-3xl gap-3 sm:grid-cols-2">

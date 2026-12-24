@@ -120,8 +120,8 @@ export function LeaderboardView() {
   return (
     <>
       <SiteHeader backLabel="Back to home" />
-      <main className="mx-auto max-w-3xl px-4 py-10 sm:py-14">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Weekly PYQ leaderboard</h1>
+      <main className="er-guide mx-auto max-w-3xl px-4 py-10 sm:py-14">
+        <h1 className="font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Weekly PYQ <em className="er-script text-primary">leaderboard</em></h1>
         <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-foreground/75">
           Who solved the most previous-year questions this week. Each question counts once, so it rewards new questions, not repeats. Every Monday the team picks a student of the week with great learning and gives them a shout-out.
         </p>

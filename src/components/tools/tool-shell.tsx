@@ -1,12 +1,20 @@
 // Shared frame for the free tools (/tools/*): header/footer, breadcrumb, intro, FAQ, links to the sibling tools.
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
-import { Check, Share2 } from "lucide-react";
+import { Check, Share2, CalendarDays, ChartNoAxesCombined, Goal, Calculator, BookOpenCheck } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import type { Faq } from "@/lib/neet-blueprint-copy";
 
 import { TOOLS } from "@/lib/tools-list";
 export { TOOLS };
+
+export function ToolIcon({ to }: { to: string }) {
+  const Icon = to.includes("countdown") ? CalendarDays
+    : to.includes("rank-predictor") || to.includes("target-score") ? Goal
+    : to.includes("weightage") ? BookOpenCheck
+    : to.includes("jee") ? ChartNoAxesCombined : Calculator;
+  return <span className="er-tool-icon"><Icon size={23} strokeWidth={1.8} aria-hidden /></span>;
+}
 
 export const inputCls =
   "min-h-12 w-full rounded-2xl border border-border bg-background px-4 text-base font-semibold text-foreground focus:border-primary focus:outline-none";
@@ -49,7 +57,7 @@ export function ToolShell({ title, intro, faqs, current, children }: { title: st
   return (
     <>
       <SiteHeader backLabel="Back to home" />
-      <main className="mx-auto max-w-4xl px-4 py-10 sm:py-14">
+      <main className="er-guide mx-auto max-w-4xl px-4 py-10 sm:py-14">
         <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-foreground/55">
           <Link to="/" className="hover:underline">Home</Link>
           <span aria-hidden>/</span>
@@ -79,7 +87,7 @@ export function ToolShell({ title, intro, faqs, current, children }: { title: st
           <div className="grid gap-3 sm:grid-cols-2">
             {TOOLS.filter((t) => t.to !== current).map((t) => (
               <Link key={t.to} to={t.to} className="clay flex items-start gap-3 rounded-3xl p-4 transition hover:-translate-y-0.5">
-                <span className="text-2xl">{t.emoji}</span>
+                <ToolIcon to={t.to} />
                 <span><span className="block text-sm font-bold text-foreground">{t.name}</span><span className="block text-xs text-foreground/60">{t.blurb}</span></span>
               </Link>
             ))}

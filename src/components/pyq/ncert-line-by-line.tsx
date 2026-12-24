@@ -100,7 +100,7 @@ function Browser({ tree, nav, onNavigate, onBack }: { tree: NcertTree; nav: Nav;
 
       {!subjectNode && (
         <>
-          <h1 className="font-display text-2xl font-bold text-foreground sm:text-3xl">NCERT Line by Line</h1>
+          <h1 className="font-display text-2xl font-bold text-foreground sm:text-3xl">NCERT <em className="er-script text-primary">Line by Line</em></h1>
           <p className="mt-1 text-sm text-foreground/60">
             {tree.totalQuestions > 0 ? <>{tree.totalQuestions} questions, straight from NCERT · <span className="font-semibold text-foreground">{tree.totalCorrect}</span> solved</> : "Topic-by-topic questions, straight from NCERT."}
           </p>

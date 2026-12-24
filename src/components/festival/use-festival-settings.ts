@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { DEFAULT_FESTIVAL_SETTINGS, type FestivalSettings } from "@/lib/festival";
 
@@ -7,5 +8,24 @@ const rootApi = getRouteApi("__root__");
 
 export function useFestivalSettings(): FestivalSettings {
   const data = rootApi.useLoaderData() as { festival?: FestivalSettings } | undefined;
-  return data?.festival ?? DEFAULT_FESTIVAL_SETTINGS;
+  const settings = data?.festival ?? DEFAULT_FESTIVAL_SETTINGS;
+  const [, refresh] = useState(0);
+  // Recheck even on a long-running tab or a phone that woke from sleep.
+  useEffect(() => {
+    if (!settings.enabled) return;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      const remaining = settings.endsAt - Date.now();
+      if (remaining <= 0) refresh(value => value + 1);
+      else timer = window.setTimeout(check, Math.min(remaining, 2 ** 31 - 1));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [settings.enabled, settings.endsAt]);
+  return settings;
 }

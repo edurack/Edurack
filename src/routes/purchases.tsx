@@ -88,11 +88,11 @@ function PurchasesPage() {
 
       <AppHeader user={user} />
 
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <main className="er-study mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <div className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              My Purchases
+              My <em className="er-script text-primary">purchases</em>
             </h1>
             <p className="mt-1 text-sm text-foreground/60">
               Every test series, mentorship batch, and individual test you've bought, in one place.

@@ -267,13 +267,17 @@ export function OverviewModule({
       : null;
   const shown = queues.filter(({ key }) => showAll || !work || workFailed || work[key] !== 0);
   return (
-    <div className="ed-home">
-      <div className="ed-row ed-intro">
+    <div className="admin-home">
+      <div className="ed-row admin-intro">
         <div>
           <h1>
             {greeting}
-            {name ? ", " + name : ""}
-            <span>.</span>
+            {name && (
+              <>
+                , <span>{name}</span>
+              </>
+            )}
+            .
           </h1>
           <p role="status">
             {loading
@@ -288,7 +292,7 @@ export function OverviewModule({
           <span>Refresh</span>
         </button>
       </div>
-      <nav className="ed-actions" aria-label="Start a task">
+      <nav className="admin-actions" aria-label="Start a task">
         {actions.map(({ key, label, hint }) => (
           <Link
             key={key}

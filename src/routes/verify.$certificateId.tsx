@@ -47,7 +47,7 @@ function VerifyCertificatePage() {
 
       <AppHeader user={user} />
 
-      <main className="mx-auto max-w-md px-4 py-10 sm:px-6">
+      <main className="er-study mx-auto max-w-md px-4 py-10 sm:px-6">
         <Link
           to="/verify"
           className="mb-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-foreground/60 transition-colors duration-200 hover:bg-foreground/5 hover:text-foreground"

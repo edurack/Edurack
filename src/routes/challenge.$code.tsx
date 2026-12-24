@@ -1,3 +1,4 @@
+import { BrandLink } from "@/components/shared/brand-link";
 // /challenge/CODE: a friend's Quick Mock challenge. Public to open (it shows who challenged you and their score), but taking it
 // needs an account. Not indexed: it is a personal link, not a page for search.
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -60,11 +61,9 @@ function ChallengePage() {
 
   const redirect = `/challenge/${code}`;
   return (
-    <div className="min-h-screen">
+    <div className="er-entry min-h-screen">
       <header className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4 sm:px-6">
-        <Link to="/" className="font-display text-lg font-extrabold text-foreground">
-          Edurack
-        </Link>
+        <BrandLink />
       </header>
       <main className="mx-auto max-w-xl px-4 pb-16 sm:px-6">
         {view === undefined || loading ? (

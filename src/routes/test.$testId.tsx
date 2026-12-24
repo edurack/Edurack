@@ -503,7 +503,7 @@ function TestEnginePage() {
   // ── Pre-test proctoring gate ──────────────────────────────────────────
   if (phase === "ready") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
+      <div className="er-entry flex min-h-screen items-center justify-center px-4 py-10">
         <div className="clay w-full max-w-lg p-6 text-center sm:p-8">
           <div className="clay-chip mx-auto inline-flex items-center gap-2 px-4 py-1.5 text-xs font-semibold text-violet-600">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -592,7 +592,7 @@ function TestEnginePage() {
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="er-test min-h-screen bg-background">
       {/* Violation toast */}
       {warning && (
         <div
@@ -766,7 +766,7 @@ function TestEnginePage() {
 
               {/* Primary actions — 2-up grid on mobile so nothing overflows
                   or wraps awkwardly on narrow phones; single row from sm up. */}
-              <div className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <div className="er-save mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 <button
                   onClick={saveAndNext}
                   className="clay-btn rounded-full px-5 py-2.5 text-xs font-bold uppercase tracking-wide"
@@ -791,7 +791,7 @@ function TestEnginePage() {
               {/* Navigation — stacks Submit onto its own full-width row on
                   small screens instead of squeezing it into the same line. */}
               <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap gap-2">
+                <div className="er-pager grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.45fr)] gap-2 sm:flex sm:flex-wrap">
                   <button
                     disabled={isFirstQuestionOverall}
                     onClick={goBack}

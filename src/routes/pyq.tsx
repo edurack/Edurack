@@ -2,7 +2,7 @@ import { pickFirstChapter } from "@/lib/practice-stats";
 import { useLocation, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { IconLoader2 as Loader2, IconAlertCircle as AlertCircle } from "@tabler/icons-react";
-import { pageHead } from "@/lib/seo";
+import { pageHead, breadcrumbJsonLd } from "@/lib/seo";
 import { useAuth } from "@/lib/auth-context";
 import { AppHeader } from "@/components/app-header";
 import { PyqBrowser, type PyqNav } from "@/components/pyq/pyq-browser";
@@ -58,6 +58,7 @@ export const Route = createFileRoute("/pyq")({
     pageHead({
       title: "NEET & JEE Chapter-wise PYQ Practice",
       path: "/pyq",
+      jsonLd:breadcrumbJsonLd([{name:"Home",path:"/"},{name:"Previous year questions",path:"/pyq"}]),
       description:
         "Practise NEET and JEE previous year questions chapter-wise and topic-wise with detailed solutions. Try your first 5 questions without logging in. Free.",
     }),
@@ -164,6 +165,19 @@ function PyqPage() {
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  if(loading && !needsAccount && !search.ncert && !search.practice) {
+    return <div className="min-h-screen">
+      <AppHeader user={null} authReturn={authReturn}/>
+      <main className="er-study mx-auto max-w-3xl px-5 py-10">
+        <div className="er-progress p-6 sm:p-8">
+          <h1>NEET and JEE <em className="er-script text-primary">previous year questions.</em></h1>
+          <p className="mt-4 leading-relaxed text-muted-foreground">Choose a subject, chapter and topic. Practise past questions and check each solution. You can try the first five questions without signing in.</p>
+        </div>
+        <StudyGuideLinks/>
+        <p role="status" className="mt-6 text-sm text-muted-foreground">Loading practice questions…</p>
+      </main>
+    </div>;
+  }
   if (loading || (guest && needsAccount) || redirectToNcertLaunch || (search.ncert && !ncertEnabled)) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -176,7 +190,7 @@ function PyqPage() {
     return (
       <div className="relative min-h-screen overflow-x-clip">
         <AppHeader user={user} authReturn={authReturn} />
-        <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+        <main className="er-study mx-auto max-w-3xl px-4 py-6 sm:px-6">
           <NcertLineByLine onExit={() => navigate({ search: { exam: search.exam } })} />
         </main>
       </div>
@@ -190,7 +204,7 @@ function PyqPage() {
   return (
     <div className="relative min-h-screen overflow-x-clip">
       <AppHeader user={user} authReturn={authReturn} />
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <main className="er-study mx-auto max-w-3xl px-4 py-6 sm:px-6">
           {!practising && (
           <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Exam">
             {EXAM_KEYS.map((k) => (
@@ -206,7 +220,7 @@ function PyqPage() {
                   setTree(null);
                   navigate({ search: { exam: k } });
                 }}
-                className={cn("inline-flex min-h-11 items-center rounded-full px-4 text-[13px] font-bold transition-colors motion-reduce:transition-none", (tree?.exam ?? search.exam) === k ? "bg-foreground text-background shadow-sm" : "bg-foreground/[0.07] text-foreground/75 hover:bg-foreground/10")}
+                className={cn("inline-flex min-h-11 items-center rounded-full px-4 text-[13px] font-bold transition-colors motion-reduce:transition-none", (tree?.exam ?? search.exam) === k ? "bg-primary text-white shadow-sm" : "bg-foreground/[0.07] text-foreground/75 hover:bg-foreground/10")}
               >
                 {EXAM_LABELS[k]}
               </button>
@@ -353,7 +367,17 @@ function PyqPage() {
             )}
           </>
         )}
+        {guest && !practising && !search.subject && <StudyGuideLinks/>}
       </main>
     </div>
   );
+}
+
+function StudyGuideLinks(){
+  return <nav className="mt-6 grid gap-3 text-sm font-semibold text-primary sm:grid-cols-2" aria-label="Study guides">
+    <Link className="clay p-4" to="/neet/chapter-wise-weightage">NEET chapters and question counts</Link>
+    <Link className="clay p-4" to="/jee/chapter-wise-weightage">JEE chapters and question counts</Link>
+    <Link className="clay p-4" to="/neet/question-of-the-day">NEET question of the day</Link>
+    <Link className="clay p-4" to="/simulator/live">Free timed mock test</Link>
+  </nav>;
 }

@@ -108,7 +108,7 @@ function TestResultPage() {
 
       <AppHeader user={user} />
 
-      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+      <main className="er-study mx-auto max-w-4xl px-4 py-6 sm:px-6">
         <button
           onClick={goToBatch}
           className="mb-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-foreground/60 transition-colors duration-200 hover:bg-foreground/5 hover:text-foreground"

@@ -1,3 +1,4 @@
+import { PageIntro } from "@/components/shared/page-intro";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { IconCalendarEvent as CalendarEvent, IconChevronDown as ChevronDown } from "@tabler/icons-react";
@@ -87,7 +88,7 @@ function MentorshipSessionsPage() {
     <div className="min-h-screen bg-background">
       <SiteHeader />
       <main>
-        <section className="py-12 sm:py-16">
+        <section className="er-catalog pb-16 pt-6">
           <div className={WRAP}>
             <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
               <Link to="/" className="hover:text-foreground hover:underline">
@@ -97,20 +98,9 @@ function MentorshipSessionsPage() {
               <span className="font-semibold text-foreground">Mentorship sessions</span>
             </nav>
 
-            <div className="mt-5 max-w-3xl">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">
-                <CalendarEvent className="h-4 w-4" />
-                Live sessions
-              </div>
-              <h1 className="mt-5 font-display text-4xl leading-[1.05] tracking-tight text-foreground sm:text-5xl">
-                <span className="block font-light">Mentorship sessions with</span>
-                <span className="block font-extrabold">people who cracked the exam.</span>
-              </h1>
-              <p className="mt-4 text-muted-foreground">
-                Book a live 1:1 or group session with a mentor who has already cleared NEET or JEE. Ask about your study plan, your weak subjects or how to handle the last
-                90 days, and get advice from someone who has just been through it. Every mentor's rank and college is verified and shown on their profile.
-              </p>
-            </div>
+            <PageIntro label="Live sessions" title="Meet your" accent="mentor." icon={<CalendarEvent size={16} aria-hidden />}>
+              Book a one-on-one or group session with a verified NEET or JEE mentor. Bring a tricky topic, a study plan or your questions about exam day.
+            </PageIntro>
 
             {subjects.length > 1 && (
               <div className="mt-8 flex flex-wrap gap-2" role="group" aria-label="Filter by subject">

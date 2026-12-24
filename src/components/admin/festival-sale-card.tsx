@@ -1,13 +1,19 @@
-// src/components/admin/festival-sale-card.tsx
-//
-// The festival sale switch (Diwali / Christmas), shown at the top of the "Edurack Pro" tab. ON: the chosen look appears site-wide AND every
-// active Pro plan is charged at the discount (whatever its normal price). OFF: the site and prices are exactly normal.
-// It also switches itself off when the end time passes. Normal plan prices are still edited below, never the sale prices.
+import { SaleTicket } from "@/components/festival/year-end";
 import { useEffect, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
-import { IconLoader2 as Loader2, IconFlame as Flame, IconAlertCircle as AlertCircle } from "@tabler/icons-react";
+import { IconLoader2 as Loader2, IconAlertCircle as AlertCircle } from "@tabler/icons-react";
 import { getFestivalSettings, saveFestivalSettings } from "@/server-functions/festival";
-import { DEFAULT_FESTIVAL_SETTINGS, FESTIVAL_THEMES, MAX_FESTIVAL_DISCOUNT, MIN_FESTIVAL_DISCOUNT, THEMES, festivalEndLabel, isFestivalActive, type FestivalSettings, type FestivalTheme } from "@/lib/festival";
+import {
+  DEFAULT_FESTIVAL_SETTINGS,
+  FESTIVAL_THEMES,
+  MAX_FESTIVAL_DISCOUNT,
+  MIN_FESTIVAL_DISCOUNT,
+  THEMES,
+  festivalEndLabel,
+  isFestivalActive,
+  type FestivalSettings,
+  type FestivalTheme,
+} from "@/lib/festival";
 
 type AdminUser = { getIdToken: () => Promise<string> };
 
@@ -16,6 +22,7 @@ const IST_OFFSET_MS = 330 * 60_000;
 const toIstInput = (ms: number) => new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 16);
 /** "YYYY-MM-DDTHH:mm" read as India time → epoch ms (NaN if empty) */
 const fromIstInput = (v: string) => Date.parse(`${v}:00+05:30`);
+const saleTitle = (id: FestivalTheme) => (id === "christmas" ? THEMES[id].label : "Diwali sale");
 
 export function FestivalSaleCard({ adminUser }: { adminUser: AdminUser }) {
   const router = useRouter();
@@ -26,6 +33,7 @@ export function FestivalSaleCard({ adminUser }: { adminUser: AdminUser }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const [, refresh] = useState(0);
   function adopt(s: FestivalSettings) {
     setSaved(s);
     setTheme(s.theme);
@@ -39,23 +47,58 @@ export function FestivalSaleCard({ adminUser }: { adminUser: AdminUser }) {
       .catch(() => setErr("Couldn't load the festival sale status."));
   }, []);
 
+  useEffect(() => {
+    if (!saved?.enabled || saved.endsAt <= Date.now()) return;
+    const id = window.setInterval(() => {
+      if (Date.now() >= saved.endsAt) {
+        clearInterval(id);
+        refresh((n) => n + 1);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [saved]);
+
+  const selectedEnd = saved && toIstInput(saved.endsAt) === end ? saved.endsAt : fromIstInput(end);
   async function save(enabled: boolean) {
-    const discountPercent = Number(pct);
-    const endsAt = fromIstInput(end);
-    if (!Number.isInteger(discountPercent) || discountPercent < MIN_FESTIVAL_DISCOUNT || discountPercent > MAX_FESTIVAL_DISCOUNT) {
-      setErr(`Discount must be a whole number between ${MIN_FESTIVAL_DISCOUNT} and ${MAX_FESTIVAL_DISCOUNT}.`);
+    if (!saved || busy) return;
+    // Stopping the live campaign must also work while a draft is incomplete.
+    const discountPercent = enabled ? Number(pct) : saved.discountPercent;
+    const endsAt = enabled ? selectedEnd : saved.endsAt;
+    if (
+      !Number.isInteger(discountPercent) ||
+      discountPercent < MIN_FESTIVAL_DISCOUNT ||
+      discountPercent > MAX_FESTIVAL_DISCOUNT
+    ) {
+      setErr(
+        `Discount must be a whole number between ${MIN_FESTIVAL_DISCOUNT} and ${MAX_FESTIVAL_DISCOUNT}.`,
+      );
       return;
     }
     if (!Number.isFinite(endsAt)) {
       setErr("Pick an end date and time.");
       return;
     }
-    const name = THEMES[theme].label;
-    if (enabled && !saved?.enabled && !confirm(`Start the ${name} sale?\n\nEvery active Pro plan will be charged at ${discountPercent}% off until ${festivalEndLabel(endsAt)} IST, and the ${name} look will show across the site.`)) return;
+    if (enabled && endsAt <= Date.now()) {
+      setErr("Pick an end time in the future.");
+      return;
+    }
+    const action = isFestivalActive(saved) ? "Update" : "Start";
+    if (
+      enabled &&
+      !confirm(
+        `${action} ${saleTitle(theme)}?\n\nAll active Pro plans will be ${discountPercent}% off until ${festivalEndLabel(endsAt)} IST, including at checkout.`,
+      )
+    )
+      return;
     setBusy(true);
     setErr(null);
     try {
-      const { settings } = await saveFestivalSettings({ data: { token: await adminUser.getIdToken(), settings: { enabled, theme, discountPercent, endsAt } } });
+      const { settings } = await saveFestivalSettings({
+        data: {
+          token: await adminUser.getIdToken(),
+          settings: { enabled, theme: enabled ? theme : saved.theme, discountPercent, endsAt },
+        },
+      });
       adopt(settings);
       void router.invalidate(); // refresh this tab's own view of the site too
     } catch (e) {
@@ -75,88 +118,130 @@ export function FestivalSaleCard({ adminUser }: { adminUser: AdminUser }) {
 
   const live = isFestivalActive(saved);
   const expired = !!saved?.enabled && !live;
-  const dirty = !!saved && (theme !== saved.theme || Number(pct) !== saved.discountPercent || fromIstInput(end) !== saved.endsAt);
-  const liveName = THEMES[saved?.theme ?? theme].label;
+  const dirty =
+    !!saved &&
+    (theme !== saved.theme ||
+      Number(pct) !== saved.discountPercent ||
+      selectedEnd !== saved.endsAt);
+  const liveName = saleTitle(saved?.theme ?? theme);
+  const valid =
+    Number.isInteger(Number(pct)) &&
+    Number(pct) >= MIN_FESTIVAL_DISCOUNT &&
+    Number(pct) <= MAX_FESTIVAL_DISCOUNT;
+  const issue = !valid
+    ? `Use a whole number between ${MIN_FESTIVAL_DISCOUNT} and ${MAX_FESTIVAL_DISCOUNT} for the discount.`
+    : !Number.isFinite(selectedEnd) || selectedEnd <= Date.now()
+      ? "Select a future date and time in IST."
+      : null;
+  const previewEnd = Number.isFinite(selectedEnd) ? festivalEndLabel(selectedEnd) : "—";
 
   // Picking another festival suggests its usual discount and end date (still editable below).
   function pickTheme(next: FestivalTheme) {
     if (next === theme) return;
+    setErr(null);
+    if (saved && next === saved.theme) {
+      adopt(saved);
+      return;
+    }
     setTheme(next);
     setPct(String(THEMES[next].defaultPercent));
     setEnd(toIstInput(THEMES[next].defaultEndsAt));
   }
 
   return (
-    <section className={`clay space-y-3 border p-4 ${live ? "border-amber-400/60" : "border-transparent"}`}>
-      <div className="flex items-start gap-3">
-        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${live ? "bg-amber-400 text-amber-950" : "bg-foreground/10 text-foreground/50"}`}>
-          <Flame className="h-5 w-5" aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-bold text-foreground">
-            {liveName} sale{" "}
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${live ? "bg-amber-100 text-amber-800" : "bg-foreground/10 text-foreground/60"}`}>{live ? "LIVE" : "OFF"}</span>
+    <section className="ye-admin" aria-labelledby="campaign-heading">
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 id="campaign-heading" className="text-2xl font-bold tracking-tight">
+            Pro campaigns
           </h3>
-          <p className="text-xs text-foreground/60">
-            {live
-              ? `The ${liveName} look is showing site-wide and every active Pro plan is ${saved!.discountPercent}% off until ${festivalEndLabel(saved!.endsAt)} IST.`
-              : expired
-                ? "The end time has passed, so the sale stopped by itself. The site is back to normal. Pick a new end time to run it again."
-                : "The site and all Pro prices are normal. Pick a festival and start the sale to show its look and discount every active Pro plan."}
-          </p>
+          <span className="ye-status" data-live={live}>
+            {!saved ? "Unavailable" : live ? "Live" : expired ? "Ended" : "Off"}
+          </span>
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <fieldset className="text-xs font-semibold text-foreground/70">
-          <legend className="mb-1">Festival</legend>
-          <div className="inline-flex rounded-xl border border-border bg-background p-0.5">
+        <p className="mt-2 text-sm text-muted-foreground">
+          {live && saved
+            ? `${liveName} · ${saved.discountPercent}% off until ${festivalEndLabel(saved.endsAt)} IST`
+            : "All active Pro plans use their regular prices."}
+        </p>
+        <fieldset disabled={busy || !saved} className="mt-6">
+          <legend>Campaign</legend>
+          <div className="flex flex-wrap gap-2">
             {FESTIVAL_THEMES.map((id) => (
               <button
-                key={id}
                 type="button"
-                onClick={() => pickTheme(id)}
+                key={id}
                 aria-pressed={theme === id}
-                className={`rounded-[0.55rem] px-3 py-1.5 text-sm font-semibold transition ${theme === id ? "bg-foreground text-background" : "text-foreground/60 hover:text-foreground"}`}
+                onClick={() => pickTheme(id)}
               >
-                {THEMES[id].label}
+                {saleTitle(id)}
               </button>
             ))}
           </div>
+          <div className="ye-fields">
+            <label>
+              Discount (%)
+              <input
+                type="number"
+                min={MIN_FESTIVAL_DISCOUNT}
+                max={MAX_FESTIVAL_DISCOUNT}
+                step="1"
+                value={pct}
+                onChange={(e) => setPct(e.target.value)}
+              />
+            </label>
+            <label>
+              Sale ends (IST)
+              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+          </div>
+          {issue && (
+            <p className="mt-3 text-sm text-destructive" role="status">
+              {issue}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="clay-btn"
+              onClick={() => void save(true)}
+              disabled={!!issue || (live && !dirty)}
+            >
+              {busy ? "Saving…" : live ? "Save changes" : "Start " + saleTitle(theme)}
+            </button>
+            {live && (
+              <button type="button" className="text-destructive" onClick={() => void save(false)}>
+                Stop sale
+              </button>
+            )}
+            {dirty && saved && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErr(null);
+                  adopt(saved);
+                }}
+              >
+                Discard edits
+              </button>
+            )}
+          </div>
         </fieldset>
-        <label className="text-xs font-semibold text-foreground/70">
-          Discount %
-          <input type="number" min={MIN_FESTIVAL_DISCOUNT} max={MAX_FESTIVAL_DISCOUNT} value={pct} onChange={(e) => setPct(e.target.value)} className="mt-1 block w-24 rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none" />
-        </label>
-        <label className="text-xs font-semibold text-foreground/70">
-          Sale ends (India time)
-          <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} className="mt-1 block rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none" />
-        </label>
-        {live ? (
-          <>
-            <button onClick={() => void save(true)} disabled={busy || !dirty} className="clay-btn rounded-full px-5 py-2 text-xs font-bold text-white disabled:opacity-50">
-              {busy ? "Saving…" : "Save changes"}
-            </button>
-            <button onClick={() => void save(false)} disabled={busy} className="rounded-full border border-rose-300/60 px-5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">
-              Stop sale
-            </button>
-          </>
-        ) : (
-          <button onClick={() => void save(true)} disabled={busy} className="clay-btn rounded-full px-5 py-2 text-xs font-bold text-white disabled:opacity-50">
-            {busy ? "Starting…" : `Start ${THEMES[theme].label} sale`}
-          </button>
+        <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+          The discount applies to every active Pro plan at checkout. Keep regular prices in the
+          plans below.
+        </p>
+        {err && (
+          <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-destructive">
+            <AlertCircle size={18} />
+            {err}
+          </p>
         )}
       </div>
-
-      <p className="text-[11px] text-foreground/50">
-        Keep the normal prices in the plans below; the discount is applied on top automatically, at checkout too. Visitors see a change within about 30 seconds.
-      </p>
-
-      {err && (
-        <p className="flex items-start gap-1.5 text-xs font-medium text-rose-600">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {err}
-        </p>
-      )}
+      <div className="ye-preview" data-theme={theme}>
+        <p>{saleTitle(theme)}</p>
+        <SaleTicket percent={valid ? Number(pct) : "–"} end={previewEnd} preview />
+      </div>
     </section>
   );
 }

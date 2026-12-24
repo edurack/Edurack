@@ -29,12 +29,12 @@ export function NcertBanner({ className, isPro = false }: { className?: string; 
   }, [user]);
 
   const enabled = Boolean(access?.enabled);
-  const shell = cn("flex min-h-[4.5rem] w-full items-center gap-4 rounded-2xl bg-violet-500/10 px-5 py-4 text-left", className);
+  const shell = cn("er-panel flex min-h-[4.5rem] w-full flex-wrap items-center gap-3 rounded-2xl border bg-white px-4 py-4 text-left", className);
   const body = (
     <>
-      <BookOpen className="h-6 w-6 shrink-0 text-violet-700 dark:text-violet-300" aria-hidden />
+      <BookOpen className="h-6 w-6 shrink-0 text-primary" aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold text-foreground">NCERT Line by Line</span>
+        <span className="block font-display text-lg font-bold text-foreground">NCERT Line by Line</span>
         <span className="block text-[13px] text-foreground/70">{!enabled && isPro ? "Coming soon, and completely free for you as a Pro student" : "Topic-by-topic questions, straight from NCERT"}</span>
       </span>
       {enabled ? (

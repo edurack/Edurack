@@ -174,11 +174,11 @@ function HelpPage() {
     <div className="min-h-screen bg-background">
       <AppHeader user={user} />
 
-      <main className="mx-auto max-w-3xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
+      <main className="er-study mx-auto max-w-3xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
         <div className="mb-6">
           <p className="text-sm font-semibold text-muted-foreground">We're here to help</p>
           <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight text-foreground sm:text-4xl">
-            Help &amp; Support
+            Help &amp; <em className="er-script text-primary">support</em>
           </h1>
         </div>
 

@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { pageHead, breadcrumbJsonLd } from "@/lib/seo";
 import { IconChevronDown as ChevronDown, IconHelpCircle as HelpCircle } from "@tabler/icons-react";
-import { SiteHeader, SiteFooter, WRAP, Rise, Title } from "@/components/landing/site-chrome";
+import { SiteHeader, SiteFooter, WRAP, Rise } from "@/components/landing/site-chrome";
 
 // Top-of-funnel questions — "should I even sign up" — as opposed to
 // help.tsx, which is account/ticket support for people who already have.
@@ -90,7 +90,7 @@ function FaqPage() {
       <SiteHeader />
 
       <main>
-        <section className="py-16 sm:py-20">
+        <section className="er-story py-16 sm:py-20">
           <div className={WRAP}>
             <Rise className="mx-auto max-w-2xl text-center">
               <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">
@@ -98,7 +98,7 @@ function FaqPage() {
                 FAQ
               </div>
               <div className="mt-6">
-                <Title light="Questions people ask" bold="before they sign up." />
+                <h1>Frequently asked <em className="er-script">questions.</em></h1>
               </div>
               <p className="mt-4 text-muted-foreground">
                 Straight answers, including the ones about who we are. For account or payment help once

@@ -1,8 +1,8 @@
+import { BrandLink } from "@/components/shared/brand-link";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IconLoader2 as Loader2,
-  IconSchool as GraduationCap,
   IconLayoutDashboard as LayoutDashboard,
   IconUser as User,
   IconSpeakerphone as Megaphone,
@@ -261,7 +261,7 @@ function MentorDashboardPage() {
   const ActiveIcon = active.icon;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="er-portal min-h-screen">
       <div className="flex min-h-screen">
         {/* ── Desktop sidebar ────────────────────────────────────── */}
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-background px-3 py-5 sm:flex">
@@ -412,18 +412,15 @@ function Sidebar({
 }) {
   return (
     <>
-      <div className="mb-5 flex items-center gap-2.5 px-2">
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
-          <GraduationCap className="h-4.5 w-4.5" />
-        </div>
-        <span className="truncate font-display text-sm font-bold tracking-tight text-foreground">Mentor Portal</span>
+      <div className="er-portal-brand">
+        <BrandLink />
+        <span>Mentor portal</span>
       </div>
-
       <nav aria-label="Primary" className="flex-1 space-y-4 overflow-y-auto px-1">
         {MODULE_GROUPS.map((group) => (
           <div key={group.label}>
             {group.label !== "Home" && (
-              <p className="mb-1 px-3 text-[11px] font-semibold text-foreground/40">{group.label}</p>
+              <p className="mb-1 px-3 text-xs font-semibold text-muted-foreground">{group.label}</p>
             )}
             <div className="space-y-0.5">
               {group.items.map((m) => {

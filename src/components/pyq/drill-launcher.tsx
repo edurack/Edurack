@@ -325,14 +325,14 @@ export function DrillLauncher({ user, exam, source, preset, openBuilder, startin
         </div>
       )}
 
-      <div className="clay p-5 sm:p-6">
-        <div className="flex items-start gap-3">
+      <div className="er-practice-start">
+        <div className="flex flex-wrap items-start gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[var(--sky-soft)]">
             <Timer className="h-5 w-5 text-[var(--sky-deep)]" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-xl font-bold text-foreground">{quickMockName(exam)}</h1>
-            <p className="text-sm text-foreground/60">{DRILL_QUESTIONS} previous year questions, {DRILL_MINUTES} minutes. Practise under exam pressure, not at your own pace.</p>
+            <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">{quickMockName(exam)}</h1>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{DRILL_QUESTIONS} past questions in {DRILL_MINUTES} minutes. Review your results when you finish.</p>
           </div>
           {access?.isPro && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 text-[11px] font-bold text-green-800">

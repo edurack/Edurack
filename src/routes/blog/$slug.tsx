@@ -3,7 +3,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getBlogSidebarData, getPublishedPostBySlug, incrementBlogViewCount } from "@/server-functions/blog-public";
 import { BlogBody, estimateReadingTimeMinutes, extractFaqItems, extractHeadings } from "@/lib/blog-content";
-import { BLOG_CATEGORY_LABELS, resolveBlogPromoAudience } from "@/lib/blog-types";
+import { BLOG_CATEGORY_LABELS, resolveBlogPromoAudience, type PublicBlogPostSummary } from "@/lib/blog-types";
 import { MobileTableOfContents } from "@/components/blog/table-of-contents";
 import { BlogSidebar, EMPTY_SIDEBAR } from "@/components/blog/blog-sidebar";
 import { BlogDocumentsCard } from "@/components/blog/blog-documents";
@@ -20,7 +20,7 @@ import {
   IconCheck as Check,
 } from "@tabler/icons-react";
 
-const SITE_URL = "https://www.edurack.in";
+import { pageHead, noindexHead, SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/blog/$slug")({
   // ?download=<documentId> is how a student returns from the login page: the
@@ -39,7 +39,7 @@ export const Route = createFileRoute("/blog/$slug")({
   },
   head: ({ loaderData }) => {
     if (!loaderData?.post) {
-      return { meta: [{ title: "Post not found · Edurack Blog" }] };
+      return noindexHead("Post not found");
     }
     const { post } = loaderData;
     const url = `${SITE_URL}/blog/${post.slug}`;
@@ -74,24 +74,14 @@ export const Route = createFileRoute("/blog/$slug")({
         }
       : null;
     const breadcrumbJsonLd = buildBreadcrumbJsonLd(buildPostBreadcrumbs(post));
-    return {
-      meta: [
-        { title: `${post.seoTitle} · Edurack Blog` },
-        { name: "description", content: post.seoDescription },
-        { property: "og:type", content: "article" },
-        { property: "og:title", content: post.seoTitle },
-        { property: "og:description", content: post.seoDescription },
-        { property: "og:url", content: url },
-        ...(post.coverImageUrl ? [{ property: "og:image", content: post.coverImageUrl }] : []),
-        { name: "twitter:card", content: "summary_large_image" },
-      ],
-      links: [{ rel: "canonical", href: url }],
-      scripts: [
-        { type: "application/ld+json", children: JSON.stringify(jsonLd) },
-        { type: "application/ld+json", children: JSON.stringify(breadcrumbJsonLd) },
-        ...(faqJsonLd ? [{ type: "application/ld+json", children: JSON.stringify(faqJsonLd) }] : []),
-      ],
-    };
+    const head = pageHead({
+      title: post.seoTitle+" · Edurack Blog",rawTitle:true,type:"article",description:post.seoDescription,
+      path:"/blog/"+post.slug,image:post.coverImageUrl,
+      jsonLd:[jsonLd,breadcrumbJsonLd,...(faqJsonLd?[faqJsonLd]:[])],
+    });
+    if(post.publishedAt) head.meta.push({property:"article:published_time",content:post.publishedAt});
+    if(post.updatedAt) head.meta.push({property:"article:modified_time",content:post.updatedAt});
+    return head;
   },
   notFoundComponent: BlogPostNotFound,
   component: BlogPostPage,
@@ -157,7 +147,7 @@ function initials(name: string): string {
 function BlogPostPage() {
   const { post, sidebar } = Route.useLoaderData();
   const { download } = Route.useSearch();
-  const related = sidebar.related;
+  const related: PublicBlogPostSummary[] = sidebar.related;
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -177,7 +167,7 @@ function BlogPostPage() {
   return (
     <>
     <SiteHeader backLabel="Back to home" />
-    <div className="mx-auto max-w-6xl px-4 pb-20 pt-8 sm:pt-12">
+    <div className="er-guide mx-auto max-w-6xl px-4 pb-20 pt-8 sm:pt-12">
       <ReadingProgress targetId="post-body" />
       {/* key: a fresh 10s timer for every post, even when navigating post → post */}
       <FreeTestPopup key={post.id} audience={audience} />

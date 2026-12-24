@@ -124,13 +124,13 @@ function ParentPayPage() {
     );
   } else {
     body = (
-      <div className="mt-8 max-w-xl">
+      <div className="mx-auto mt-10 max-w-xl">
         <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
           {who ? `${who} has asked you to pay for Edurack Pro` : "A student has asked you to pay for Edurack Pro"}
         </h1>
         <p className="mt-3 text-muted-foreground">Edurack is an exam-preparation platform for NEET and JEE. Pro adds extra practice features. You don't need an account to pay.</p>
 
-        <div className="mt-6 rounded-3xl border border-border bg-card p-6">
+        <div className="er-panel mt-6 p-6">
           <p className="font-display text-lg font-bold">{view.planName}</p>
           <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5">
             <span className="font-display text-4xl font-extrabold tracking-tight">{rupees(view.price)}</span>
@@ -178,7 +178,7 @@ function ParentPayPage() {
   return (
     <div className="min-h-screen bg-background">
       <SiteHeader />
-      <main className="pb-16">
+      <main className="er-library pb-16">
         <div className={WRAP}>{body}</div>
       </main>
       <SiteFooter />

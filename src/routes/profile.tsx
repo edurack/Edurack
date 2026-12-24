@@ -294,7 +294,7 @@ function ProfilePage() {
     <div className="min-h-screen bg-background">
       <AppHeader user={user} displayName={profile?.fullName} />
 
-      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+      <main className="er-study mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <Link to="/dashboard" className="mb-4 inline-flex min-h-9 items-center text-sm font-semibold text-muted-foreground hover:text-foreground">← Dashboard</Link>
 
         {/* ── Identity hero ────────────────────────────────────────────── */}

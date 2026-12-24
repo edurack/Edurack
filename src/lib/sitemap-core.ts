@@ -3,6 +3,7 @@
 //
 // Each child is generated on its own, so one failing query returns a 503 for
 // that file only (Google retries it) instead of caching a half-empty sitemap.
+import { LANDING_LAST_UPDATED } from "@/components/landing/landing-faq";
 import { SITE_URL } from "@/lib/seo";
 import { VERIFIED_ON } from "@/lib/exam-dates";
 import { RELEASES } from "@/lib/whats-new";
@@ -29,9 +30,10 @@ export const SITEMAP_CACHE = "public, s-maxage=3600, stale-while-revalidate=8640
 // deploy (deploy-driven lastmod churn is what makes Google start ignoring
 // the field for your whole site).
 export const staticRoutes: { path: string; lastmod: string; priority: number; changefreq?: string }[] = [
-  { path: "/", lastmod: "2026-11-02", priority: 1.0, changefreq: "weekly" },
-  { path: "/blog", lastmod: "2026-09-25", priority: 0.7, changefreq: "daily" },
-  { path: "/pyq", lastmod: "2026-10-11", priority: 0.9, changefreq: "weekly" },
+  { path: "/explore", lastmod: LANDING_LAST_UPDATED, priority: 0.9, changefreq: "weekly" },
+  { path: "/", lastmod: LANDING_LAST_UPDATED, priority: 1.0, changefreq: "weekly" },
+  { path: "/blog", lastmod: LANDING_LAST_UPDATED, priority: 0.7, changefreq: "daily" },
+  { path: "/pyq", lastmod: LANDING_LAST_UPDATED, priority: 0.9, changefreq: "weekly" },
   { path: "/ncert-line-by-line", lastmod: "2026-12-16", priority: 0.9, changefreq: "weekly" },
   { path: "/mentorship-sessions", lastmod: "2026-10-30", priority: 0.8, changefreq: "daily" },
   { path: "/pro", lastmod: "2026-10-30", priority: 0.7, changefreq: "weekly" },

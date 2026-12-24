@@ -1,7 +1,8 @@
+import { PageIntro } from "@/components/shared/page-intro";
 // src/routes/blog/index.tsx
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
-import { pageHead } from "@/lib/seo";
+import { type ReactNode } from "react";
+import { pageHead, noindexHead, SITE_URL } from "@/lib/seo";
 import { listPublishedPosts } from "@/server-functions/blog-public";
 import { BLOG_CATEGORIES, BLOG_CATEGORY_LABELS, resolveBlogPromoAudience } from "@/lib/blog-types";
 import type { BlogCategory, PublicBlogPostSummary } from "@/lib/blog-types";
@@ -17,38 +18,34 @@ export const Route = createFileRoute("/blog/")({
   validateSearch: (search: Record<string, unknown>): BlogSearch => ({
     category: BLOG_CATEGORIES.includes(search.category as BlogCategory) ? (search.category as BlogCategory) : undefined,
     examKey: EXAM_KEYS.includes(search.examKey as ExamKey) ? (search.examKey as ExamKey) : undefined,
-    page: typeof search.page === "number" ? search.page : Number(search.page) || undefined,
+    page: Number.isSafeInteger(Number(search.page)) && Number(search.page)>1 ? Number(search.page) : undefined,
   }),
-  loader: async ({ location }) => {
-    const search = location.search as BlogSearch;
-    return listPublishedPosts({ data: { category: search.category, examKey: search.examKey, page: search.page ?? 1 } });
+  loaderDeps: ({search}) => search,
+  loader: async ({deps}) => {
+    const listing=await listPublishedPosts({data:{...deps,page:deps.page??1}});
+    return {...listing,filtered:!!(deps.examKey||deps.category)};
   },
-  // Canonical is always plain /blog: the ?category / ?examKey / ?page
-  // variants are filtered views of the same list, not separate pages.
-  head: () =>
-    pageHead({
-      title: "Exam Prep Blog: NEET & JEE",
-      description:
-        "Study strategy, exam analysis, mentor stories and platform updates for NEET and JEE aspirants, from the Edurack team.",
-      path: "/blog",
-    }),
+  head: ({loaderData}) => {
+    const page=loaderData?.page??1;
+    if(loaderData && page>loaderData.totalPages) return noindexHead("Blog page unavailable");
+    const suffix=page>1 && !loaderData?.filtered ? "?page="+page : "";
+    return pageHead({
+      title: "Exam Prep Blog: NEET & JEE"+(suffix?" · Page "+page:""),
+      description:"Study strategy, exam analysis, mentor stories and platform updates for NEET and JEE aspirants, from the Edurack team.",
+      path: "/blog"+suffix,
+      jsonLd:loaderData?.posts.length ? {
+        "@context":"https://schema.org","@type":"ItemList",
+        itemListElement:loaderData.posts.map((post,i)=>({"@type":"ListItem",position:i+1,name:post.title,url:SITE_URL+"/blog/"+post.slug})),
+      } : undefined,
+    });
+  },
   component: BlogIndexPage,
 });
 
 function BlogIndexPage() {
-  const initial = Route.useLoaderData();
+  const data = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-
-  const [data, setData] = useState(initial);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    setLoading(true);
-    listPublishedPosts({ data: { category: search.category, examKey: search.examKey, page: search.page ?? 1 } })
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, [search.category, search.examKey, search.page]);
 
   function setFilter(patch: Partial<BlogSearch>) {
     navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });
@@ -57,16 +54,15 @@ function BlogIndexPage() {
   return (
     <>
     <SiteHeader backLabel="Back to home" />
-    <div className="mx-auto max-w-5xl px-4 py-14">
+    <main className="er-library mx-auto max-w-6xl px-5 pb-16">
       {/* Filtering by JEE/NEET switches to that exam's link; otherwise general. */}
       <FreeTestPopup audience={resolveBlogPromoAudience({ examKey: search.examKey, category: search.category })} />
-      <div className="mb-8">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">Edurack Blog</h1>
-        <p className="mt-1 text-sm text-foreground/60">Exam strategy, mentor stories, and what's new on the platform.</p>
-      </div>
+      <PageIntro label="Edurack blog" title="From the" accent="study desk.">
+          Exam strategies, stories from mentors and the latest updates from Edurack.
+        </PageIntro>
 
-      <div className="mb-8 flex flex-wrap items-center gap-4">
-        <div role="group" aria-label="Filter by category" className="flex flex-wrap items-center gap-2">
+      <div className="er-filters mb-8 flex flex-col items-start gap-4">
+        <div role="group" data-filter-label="Topic" aria-label="Filter by category" className="flex flex-wrap items-center gap-2">
           <FilterChip active={!search.category} onClick={() => setFilter({ category: undefined })}>
             All
           </FilterChip>
@@ -76,8 +72,7 @@ function BlogIndexPage() {
             </FilterChip>
           ))}
         </div>
-        <span className="hidden h-4 w-px bg-foreground/10 sm:block" aria-hidden="true" />
-        <div role="group" aria-label="Filter by exam" className="flex flex-wrap items-center gap-2">
+        <div role="group" data-filter-label="Exam" aria-label="Filter by exam" className="flex flex-wrap items-center gap-2">
           <FilterChip active={!search.examKey} onClick={() => setFilter({ examKey: undefined })}>
             Any exam
           </FilterChip>
@@ -96,7 +91,7 @@ function BlogIndexPage() {
               key={f.id}
               to="/blog/$slug"
               params={{ slug: f.slug }}
-              className={`clay flex flex-col overflow-hidden ${data.featured.length === 1 ? "sm:flex-row" : ""}`}
+              className={`clay er-featured flex flex-col overflow-hidden ${data.featured.length === 1 ? "sm:flex-row" : ""}`}
             >
               {f.coverImageUrl && (
                 <img
@@ -107,7 +102,7 @@ function BlogIndexPage() {
               )}
               <div className="p-6">
                 <span className="clay-chip inline-block rounded-full px-3 py-1 text-[11px] font-semibold text-foreground/60">Featured</span>
-                <p className="mt-2 text-lg font-bold text-foreground">{f.title}</p>
+                <h2 className="mt-3 font-display text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{f.title}</h2>
                 <p className="mt-1 line-clamp-3 text-sm text-foreground/60">{f.excerpt}</p>
               </div>
             </Link>
@@ -115,11 +110,7 @@ function BlogIndexPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="py-16 text-center text-sm text-foreground/40" role="status" aria-live="polite">
-          Loading…
-        </div>
-      ) : data.posts.length === 0 ? (
+      {data.posts.length === 0 ? (
         <div className="clay p-10 text-center text-sm text-foreground/60" role="status" aria-live="polite">
           No posts here yet.
         </div>
@@ -133,23 +124,9 @@ function BlogIndexPage() {
 
       {data.totalPages > 1 && (
         <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-3">
-          <button
-            disabled={(search.page ?? 1) <= 1}
-            onClick={() => navigate({ search: (prev) => ({ ...prev, page: (prev.page ?? 1) - 1 }) })}
-            className="clay-chip rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-40"
-          >
-            Previous
-          </button>
-          <span className="text-xs text-foreground/50" aria-live="polite">
-            Page {data.page} of {data.totalPages}
-          </span>
-          <button
-            disabled={(search.page ?? 1) >= data.totalPages}
-            onClick={() => navigate({ search: (prev) => ({ ...prev, page: (prev.page ?? 1) + 1 }) })}
-            className="clay-chip rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-40"
-          >
-            Next
-          </button>
+          {data.page>1 && <Link rel="prev" to="/blog" search={{...search,page:data.page===2?undefined:data.page-1}} className="clay-chip inline-flex min-h-11 items-center px-4 text-sm">Previous</Link>}
+          <span className="text-xs text-muted-foreground" aria-live="polite">Page {data.page} of {data.totalPages}</span>
+          {data.page<data.totalPages && <Link rel="next" to="/blog" search={{...search,page:data.page+1}} className="clay-chip inline-flex min-h-11 items-center px-4 text-sm">Next</Link>}
         </nav>
       )}
 
@@ -175,7 +152,7 @@ function BlogIndexPage() {
       </nav>
 
       <BlogCallbackSection examKey={search.examKey} category={search.category} className="mt-16" />
-    </div>
+    </main>
     <SiteFooter />
     </>
   );
@@ -187,7 +164,7 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
       onClick={onClick}
       aria-pressed={active}
       className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-        active ? "bg-foreground text-background" : "clay-chip text-foreground/60"
+        active ? "bg-primary text-white" : "clay-chip text-muted-foreground"
       }`}
     >
       {children}
@@ -207,11 +184,11 @@ function PostCard({ post }: { post: PublicBlogPostSummary }) {
           <img src={post.coverImageUrl} alt={post.coverImageAlt} className="aspect-video w-full object-cover transition duration-500 group-hover:scale-105" />
         </div>
       )}
-      <div className="flex flex-1 flex-col p-4">
+      <div className="flex flex-1 flex-col p-5">
         <span className="w-fit rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">{BLOG_CATEGORY_LABELS[post.category]}</span>
-        <p className="mt-2 line-clamp-2 text-sm font-bold leading-snug text-foreground">{post.title}</p>
-        <p className="mt-1.5 line-clamp-2 flex-1 text-xs text-foreground/60">{post.excerpt}</p>
-        <p className="mt-3 text-[11px] text-foreground/40">{post.readingTimeMinutes} min read</p>
+        <h2 className="mt-3 line-clamp-2 font-display text-xl font-bold leading-tight">{post.title}</h2>
+        <p className="mt-2 line-clamp-2 flex-1 text-sm leading-relaxed text-muted-foreground">{post.excerpt}</p>
+        <p className="mt-4 text-xs text-muted-foreground">{post.readingTimeMinutes} min read</p>
       </div>
     </Link>
   );

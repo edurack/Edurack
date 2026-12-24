@@ -192,7 +192,7 @@ function SoldTestDetailPage() {
   return (
     <div className="min-h-screen bg-background">
       <AppHeader user={user} />
-      <main className="mx-auto max-w-5xl px-4 pb-32 pt-4 sm:px-6 lg:pb-14">
+      <main className="er-study mx-auto max-w-5xl px-4 pb-32 pt-4 sm:px-6 lg:pb-14">
         <Link to="/dashboard" className="inline-flex min-h-11 items-center text-sm font-semibold text-muted-foreground hover:text-foreground">← Dashboard</Link>
 
         <div className="mt-2 grid gap-5 lg:grid-cols-[1fr_20rem]">

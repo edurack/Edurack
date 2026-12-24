@@ -107,12 +107,12 @@ function MyTicketsPage() {
 
       <AppHeader user={user} />
 
-      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+      <main className="er-study mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <div className="mb-6 flex items-center gap-2">
           <LifeBuoy className="h-5 w-5 text-foreground/60" />
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              My Tickets
+              My <em className="er-script text-primary">tickets</em>
             </h1>
             <p className="mt-0.5 text-sm text-foreground/60">
               Every query you've raised — general, or from a specific batch — in one place.

@@ -1,3 +1,5 @@
+import { PageIntro } from "@/components/shared/page-intro";
+import { SiteHeader, SiteFooter } from "@/components/landing/site-chrome";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { pageHead } from "@/lib/seo";
 import { requestStudentCallback } from "@/server-functions/callback-requests";
@@ -12,8 +14,7 @@ export const Route = createFileRoute("/contact")({
   component: ContactPage,
 });
 
-// Shared with the main site header/footer — keep in sync if the asset moves.
-const LOGO_SRC = "/assets/branding/edurack-logo.png";
+
 
 // ---------------------------------------------
 // Types
@@ -114,24 +115,12 @@ function ContactPage() {
   }
 
   return (
-    <div className="min-h-screen px-4 py-10 sm:px-6 lg:py-16">
-      <div className="mx-auto max-w-2xl">
-        <BrandHeader />
-
-        <div className="mt-8 text-center">
-          <div className="clay-chip mx-auto inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-sky-700 sm:text-sm">
-            <PhoneCall className="h-4 w-4" />
-            Talk to EDURACK
-          </div>
-          <h1 className="fluid-h2 mt-4 font-display font-extrabold tracking-tight text-slate-900">
-            Request a Call Back
-          </h1>
-          <p className="fluid-body mx-auto mt-3 max-w-md text-slate-600">
-            Share a few details and our team will connect with you directly to
-            answer your questions.
-          </p>
-        </div>
-
+    <>
+      <SiteHeader />
+      <main className="er-library mx-auto max-w-2xl px-5 pb-16">
+        <PageIntro label="Contact Edurack" title="Request a" accent="call back." icon={<PhoneCall size={16} aria-hidden />}>
+          Share a few details so our team can call you to answer your questions.
+        </PageIntro>
         <form onSubmit={handleSubmit} noValidate className="clay mt-8 p-6 sm:p-10">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
@@ -240,28 +229,9 @@ function ContactPage() {
             </p>
           </div>
         </form>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------
-// Sub-components
-// ---------------------------------------------
-
-function BrandHeader() {
-  return (
-    <Link to="/" className="flex items-center justify-center gap-3">
-      {/* Platform logo — resized dynamically to keep proportions clean */}
-      <img
-        src="https://www.edurack.in/edurack-logo.webp"
-        alt="EDURACK"
-        className="h-10 w-auto shrink-0 object-contain sm:h-12"
-      />
-      <span className="font-display text-xl font-bold tracking-tight text-slate-900">
-        EDURACK
-      </span>
-    </Link>
+      </main>
+      <SiteFooter />
+    </>
   );
 }
 

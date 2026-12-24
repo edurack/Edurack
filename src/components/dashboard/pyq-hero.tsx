@@ -91,13 +91,13 @@ export function PyqHero({ className, stats = null, statsFailed = false }: { clas
 
   const subjects = tree ? [...tree.subjects].sort((a, b) => subjectRank(a.subject) - subjectRank(b.subject)).slice(0, 4) : [];
 
-  const CTA = "group inline-flex min-h-14 w-full items-center justify-between gap-4 rounded-full bg-primary py-2 pl-6 pr-4 text-left text-primary-foreground transition-colors hover:bg-primary/90 sm:w-auto sm:min-w-80 motion-reduce:transition-none";
+  const CTA = "er-cta group inline-flex min-h-14 w-full items-center justify-between gap-4 rounded-full bg-primary py-2 pl-6 pr-4 text-left text-primary-foreground transition-colors hover:bg-primary/90 sm:w-auto sm:min-w-80 motion-reduce:transition-none";
   const QUIET = "inline-flex min-h-11 items-center gap-2 text-[13px] font-semibold text-foreground/80 underline-offset-4 transition-colors hover:text-foreground hover:underline";
   const num = "font-semibold text-foreground";
   const TILE = "flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border border-foreground/10 px-4 py-2 text-[13px]";
 
   return (
-    <section aria-label="PYQ practice" className={cn("min-w-0", className)}>
+    <section aria-label="PYQ practice" className={cn("er-practice-start min-w-0", className)}>
       {!ready ? (
         <div aria-busy="true">
           <div className="h-14 w-full max-w-sm animate-pulse rounded-full bg-foreground/10" />
@@ -106,17 +106,22 @@ export function PyqHero({ className, stats = null, statsFailed = false }: { clas
       ) : isNew ? (
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">{examName} PYQ practice · Free</p>
-          <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-foreground/80">Start with 5 real previous-year {examName} questions. Every one comes with the answer and a clear solution, and your streak starts with the first.</p>
-          <Link to="/pyq" search={startTo} data-testid="hero-start-first-5" className={cn(CTA, "mt-5")}>
+          <h2 className="mt-3 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+            Start with <em className="er-script text-primary">five questions.</em>
+          </h2>
+          <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-muted-foreground">Try real {examName} questions from past papers. Check each answer and read the solution as you go.</p>
+          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-1">
+          <Link to="/pyq" search={startTo} data-testid="hero-start-first-5" className={CTA}>
             <span className="min-w-0">
-              <span className="block truncate text-base font-semibold">Start Your First 5 {examName} PYQs</span>
-              <span className="block truncate text-[13px] text-primary-foreground/90">{first ? `${first.subject} · ${first.chapter} · about 10 minutes` : "Free · answers and solutions included"}</span>
+              <span className="block truncate text-base font-semibold">Start 5 {examName} PYQs</span>
+              <span className="block truncate text-[13px] text-primary-foreground/90">{first ? `${first.subject} · ${first.chapter} · about 10 minutes` : "Answers and solutions included"}</span>
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
           </Link>
-          <Link to="/pyq" search={{ exam: exam ?? undefined }} className={cn(QUIET, "mt-1")}>
-            or pick a subject yourself
+          <Link to="/pyq" search={{ exam: exam ?? undefined }} className={QUIET}>
+            Choose a subject <ArrowRight size={16} aria-hidden />
           </Link>
+          </div>
         </div>
       ) : (
         <div>

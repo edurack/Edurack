@@ -377,15 +377,15 @@ function MentorOnboardingPage() {
   const isAgreementStep = step === AGREEMENT_STEP;
 
   return (
-    <div className="min-h-screen px-4 py-10 sm:px-6">
+    <div className="er-portal min-h-screen px-4 py-10 sm:px-6">
       <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1fr_320px] lg:items-start">
         <div>
           <div className="mb-6 text-center lg:text-left">
-            <div className="clay-chip mx-auto inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-orange-700 lg:mx-0">
+            <div className="clay-chip mx-auto inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-primary lg:mx-0">
               <Sparkles className="h-3.5 w-3.5" />
               {alreadySubmitted ? "Resume your onboarding" : "Welcome to EDURACK"}
             </div>
-            <h1 className="fluid-h2 mt-4 font-display font-extrabold text-slate-900">Set up your batch</h1>
+            <h1 className="fluid-h2 mt-4 font-display font-extrabold text-slate-900">Set up <em className="er-script text-primary">your batch</em></h1>
             <p className="mx-auto mt-2 max-w-md text-sm text-slate-600 lg:mx-0">
               A few details so we can get your mentor space ready to launch. Your progress is saved
               automatically — safe to close this and come back.

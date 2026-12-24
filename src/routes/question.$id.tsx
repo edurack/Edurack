@@ -162,7 +162,7 @@ function QuestionView({ page }: { page: PyqPublicPage }) {
   return (
     <div className="relative min-h-screen overflow-hidden">
       <AppHeader user={user} />
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <main className="er-study mx-auto max-w-3xl px-4 py-6 sm:px-6">
         <nav aria-label="Breadcrumb" className="mb-3 text-xs font-semibold text-foreground/50">
           <Link to="/pyq" className="hover:text-foreground">
             PYQ practice

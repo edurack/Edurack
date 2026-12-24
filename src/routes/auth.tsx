@@ -1,3 +1,4 @@
+import { BrandLink } from "@/components/shared/brand-link";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { IconArrowLeft as ArrowLeft, IconArrowRight as ArrowRight, IconCheck as Check, IconEye as Eye, IconKey as KeyRound, IconLoader2 as Loader2, IconMail as Mail, IconPhone as Phone, IconLock as Lock, IconSparkles as Sparkles, IconShieldCheck as ShieldCheck } from "@tabler/icons-react";
@@ -208,68 +209,26 @@ function AuthPage() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
-      <aside className="ink-section hidden flex-col justify-between p-12 lg:flex">
-        <Link to="/" className="flex items-center gap-2">
-          <img src="/edurack-logo.webp" alt="Edurack" width={62} height={70} className="h-10 w-auto object-contain" />
-          <span className="font-display text-xl font-extrabold tracking-tight">edurack</span>
-        </Link>
+    <div className="er-auth er-entry">
+      <aside className="er-welcome">
+        <BrandLink />
         <div>
-          <h2 className="font-display text-5xl leading-[1.05] tracking-tight">
-            <span className="block font-light">Take the mock.</span>
-            <span className="block font-extrabold">Fix what costs you marks.</span>
-          </h2>
-          <ul className="mt-8 space-y-3 text-white/70">
-            <li>Exam-format mocks for NEET and JEE</li>
-            <li>Accuracy, speed and concept gaps after every test</li>
-            <li>Mentors who have cleared the same exam</li>
-          </ul>
+          <div className="er-pair" aria-hidden><span className="er-model"/><span className="er-model er-atom"/></div>
+          <h2>Make every<br/><em className="er-script text-primary">attempt count.</em></h2>
+          <p>Practise past papers, review your mistakes and pick up where you left off across NEET and JEE.</p>
         </div>
-        <p className="text-sm text-white/40">edurack.in</p>
+        <Link to="/simulator/live" className="inline-flex items-center gap-2 text-sm font-bold text-primary hover:underline">
+          Try a free mock test <ArrowRight size={17} />
+        </Link>
       </aside>
-
-      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
-        <div className="mb-6 w-full max-w-xl">
-          <Link
-            to="/"
-            className="clay-chip group inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-foreground/80 transition hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
-            Back to home
+      <div className="er-form-wrap">
+        <div className="mb-5 flex w-full max-w-md items-center justify-between gap-4">
+          <BrandLink className="er-mobile-brand" />
+          <Link to="/" className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-primary">
+            <ArrowLeft size={17} /> Back to home
           </Link>
         </div>
-
-        <div className="animate-in fade-in zoom-in-95 mb-6 flex flex-col items-center gap-3 duration-500">
-          <div className="flex h-12 w-auto items-center justify-center sm:h-14 lg:hidden">
-            {/*
-              PERF (Lighthouse: ~141 KiB image savings + CLS risk):
-              - width/height added below so the browser can reserve space
-                before the image loads (kills layout shift).
-              - Source is 443x502 displayed at ~62x70 — that's ~8x more
-                pixels than needed, served as an uncompressed PNG from a
-                third-party host (i.postimg.cc) with no cache-control you
-                control.
-              TODO (outside this file): export the logo as WebP/AVIF at
-              ~140x140 (2x for retina) and self-host it under /assets so it
-              ships with your own cache headers instead of postimg.cc's.
-            */}
-            <img
-              src="https://www.edurack.in/edurack-logo.webp"
-              alt="Edurack"
-              width={62}
-              height={70}
-              className="h-10 w-auto object-contain sm:h-12"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = "none";
-              }}
-            />
-          </div>
-          <p className="font-display text-lg font-extrabold tracking-tight text-foreground lg:hidden">edurack</p>
-        </div>
-
-        {/* Main card — key={stage} forces a remount so each stage change
-            plays its own fade/slide-in rather than snapping instantly. */}
-        <div key={stage} className="animate-in fade-in slide-in-from-bottom-3 w-full max-w-md rounded-3xl border border-border bg-card p-5 duration-300 sm:p-8">
+        <div key={stage} className="er-form-card animate-in fade-in slide-in-from-bottom-3 w-full max-w-md rounded-3xl border border-border bg-card p-5 duration-300 sm:p-8">
           {stage === "auth" && (
             <AuthCard
               tab={tab}
@@ -295,7 +254,7 @@ function AuthPage() {
         </div>
 
         <p className="mt-6 max-w-md text-center text-xs text-foreground/60">
-          By continuing you agree to our <span className="underline decoration-dotted underline-offset-2">Terms</span> and <span className="underline decoration-dotted underline-offset-2">Privacy Policy</span>.
+          By continuing you agree to our <Link to="/legal/terms" className="underline underline-offset-2">Terms</Link> and <Link to="/legal/privacy" className="underline underline-offset-2">Privacy Policy</Link>.
         </p>
       </div>
     </div>
@@ -350,6 +309,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={
         "relative rounded-full py-2.5 text-sm font-semibold transition-all duration-200 " +
         (active ? "clay-btn text-white" : "text-foreground/70 hover:text-foreground")

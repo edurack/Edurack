@@ -1,4 +1,4 @@
-// Festival sale popup (Diwali or Christmas). Shown once per browser session, FESTIVAL_SALE.popupDelayMs after landing on a marketing page
+// Festival sale popup (Diwali). Shown once per browser session, FESTIVAL_SALE.popupDelayMs after landing on a marketing page
 // (see popupAllowed in lib/festival.ts for which pages). On phones it slides up as a bottom sheet; from the sm
 // breakpoint it is a centred card. Closing it or tapping the button keeps it away for the rest of the session.
 import { useEffect, useState } from "react";
@@ -9,9 +9,9 @@ import { FESTIVAL_SALE, THEMES, festivalEndLabel, type FestivalTheme } from "@/l
 import { useFestivalSettings } from "./use-festival-settings";
 import { track } from "@/lib/analytics";
 import { SaleCountdown } from "./sale-countdown";
-import { Diya, Sparkles, Tape, Tree } from "./festival-decor";
+import { Diya, Sparkles, Tape } from "./festival-decor";
 import { OfferHeadline, PriceLine } from "./sale-offer";
-import { WinterPopup } from "./winter-popup";
+
 import "./festival-fonts";
 
 const seen = (theme: FestivalTheme) => {
@@ -50,8 +50,6 @@ export function FestivalPopup() {
     setOpen(false);
   }
 
-  if (settings.theme === "christmas") return <WinterPopup open={open} close={close} settings={settings} />; // dark aurora look; `settings.theme` (not `theme`) so the Diwali code below keeps its full type
-
   const pct = settings.discountPercent;
 
   return (
@@ -67,7 +65,7 @@ export function FestivalPopup() {
           className={`${p}-popup fixed inset-x-0 bottom-0 z-[91] mx-auto max-h-[94dvh] w-full max-w-[30rem] overflow-y-auto overscroll-contain rounded-t-[1.75rem] text-[#fff3dc] focus:outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:mx-0 sm:w-[calc(100%-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[1.75rem]`}
         >
           <div aria-hidden="true" className={`${p}-section-bg absolute inset-0 -z-10`} />
-          <Sparkles theme={theme} count={theme === "christmas" ? 9 : 5} />
+          <Sparkles theme={theme} count={5} />
 
           <Tape theme={theme} percent={pct} />
           <DialogPrimitive.Close
@@ -109,17 +107,8 @@ export function FestivalPopup() {
             <p className="text-[11px] text-[#e9c98a]/45">Applied automatically at checkout · till {festivalEndLabel(settings.endsAt)} IST</p>
           </div>
 
-          {theme === "christmas" ? (
-            <>
-              <Tree className="pointer-events-none absolute bottom-3 left-4 hidden h-16 w-14 opacity-95 sm:block" />
-              <Tree className="pointer-events-none absolute bottom-3 right-4 hidden h-16 w-14 -scale-x-100 opacity-95 sm:block" />
-            </>
-          ) : (
-            <>
               <Diya className="pointer-events-none absolute bottom-3 left-4 hidden h-14 w-[4.5rem] opacity-90 sm:block" />
               <Diya className="pointer-events-none absolute bottom-3 right-4 hidden h-14 w-[4.5rem] -scale-x-100 opacity-90 sm:block" />
-            </>
-          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

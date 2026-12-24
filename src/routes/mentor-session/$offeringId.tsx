@@ -60,7 +60,7 @@ function SessionNotFound() {
           Edurack
         </Link>
       </header>
-      <main className="mx-auto max-w-xl px-4 py-20 text-center">
+      <main className="er-guide mx-auto max-w-xl px-4 py-20 text-center">
         <h1 className="font-display text-2xl font-extrabold">This session isn't available</h1>
         <p className="mt-2 text-sm text-muted-foreground">The mentor may have paused or removed it. There are plenty of other sessions you can book.</p>
         <Link to={SESSIONS_HUB_PATH} className="clay-btn mt-6 inline-flex min-h-11 items-center px-6 text-sm">
@@ -145,7 +145,7 @@ function MentorSessionDetailPage() {
   return (
     <div className="min-h-screen bg-background">
       {user ? <AppHeader user={user} /> : <PublicHeader offeringId={offeringId} authLoading={loading} />}
-      <main className="mx-auto max-w-5xl px-4 pb-32 pt-4 sm:px-6 lg:pb-16">
+      <main className="er-guide mx-auto max-w-5xl px-4 pb-32 pt-4 sm:px-6 lg:pb-16">
         {user ? (
           <Link to="/dashboard" className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground">
             <ArrowLeft className="h-4 w-4" />

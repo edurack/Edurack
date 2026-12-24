@@ -23,7 +23,7 @@ export const Route = createFileRoute("/ncert-line-by-line")({
       title: TITLE,
       description: DESCRIPTION,
       path: PATH,
-      image: "/og-christmas-ncert-launch.jpg",
+      image: "/landing/ncert-preview.webp",
       jsonLd: breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: TITLE, path: PATH }]),
     });
     return { ...seo, links: [...seo.links, { rel: "stylesheet", href: launchCss }] };

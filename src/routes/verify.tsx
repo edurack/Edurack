@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { pageHead } from "@/lib/seo";
+import { pageHead, noindexHead } from "@/lib/seo";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { IconShieldCheck as ShieldCheck, IconLoader2 as Loader2 } from "@tabler/icons-react";
@@ -10,7 +10,7 @@ import { CertificateVerifyCard } from "@/components/certificate-verify-card";
 import type { InternVerificationResult } from "@/server-functions/intern-verify";
 
 export const Route = createFileRoute("/verify")({
-  head: () => pageHead({"title": "Verify an Internship Certificate", "path": "/verify", "description": "Enter a certificate ID or intern ID to confirm that an Edurack internship certificate is genuine."}),
+  head: ({ match }) => match.search.id ? noindexHead("Certificate verification") : pageHead({"title": "Verify an Internship Certificate", "path": "/verify", "description": "Enter a certificate ID or intern ID to confirm that an Edurack internship certificate is genuine."}),
   // Supports an optional ?id= so a QR code (or shared link) pointing at
   // plain /verify?id=EDR-JUN1026-001 still auto-verifies immediately,
   // exactly like /verify/$certificateId does. Same `validateSearch`
@@ -73,7 +73,7 @@ function VerifyLandingPage() {
 
       <AppHeader user={user} />
 
-      <main className="mx-auto max-w-md px-4 py-10 sm:px-6">
+      <main className="er-study mx-auto max-w-md px-4 py-10 sm:px-6">
         <div className="clay-inset mx-auto grid h-14 w-14 place-items-center rounded-2xl">
           <ShieldCheck className="h-7 w-7 text-[var(--sky-deep)]" strokeWidth={1.75} />
         </div>

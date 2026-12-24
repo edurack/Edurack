@@ -1,0 +1,410 @@
+/* Scoped, in-flow promotion. The practice and staff screens have no overlay. */
+.ye-ticker,
+.ye-trigger,
+.ye-ticker a,
+.ye-cta,
+.ye-close,
+.ye-kicker,
+.ye-launch,
+.ye-launch button,
+.ye-stub,
+.ye-clock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ye-ticker {
+  background: linear-gradient(110deg, #122c91, #204fe5 49%, #173baf);
+  color: #fff;
+  padding: env(safe-area-inset-top) 10px 0;
+  gap: 16px;
+  position: relative;
+  z-index: 46;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ye-trigger,
+.ye-ticker a {
+  gap: 7px;
+  min-height: 44px;
+}
+.ye-trigger svg,
+.ye-ticker a {
+  color: #ffea97;
+}
+.ye-trigger > span {
+  border-left: 1px solid #ffffff6b;
+  margin-left: 7px;
+  padding-left: 14px;
+  font-weight: 500;
+}
+.ye-ticker a:hover,
+.ye-trigger:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.ye-section {
+  padding: clamp(32px, 5vw, 84px) 4vw;
+  scroll-margin-top: 78px;
+}
+.ye-stage,
+.ye-sheet,
+.ye-preview {
+  background:
+    radial-gradient(ellipse at 82% -15%, #6f8eff, transparent 58%),
+    radial-gradient(ellipse at 3% 110%, #18318d, transparent 58%), #204fe5;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+}
+.ye-stage {
+  max-width: 1160px;
+  margin: auto;
+  border-radius: 36px;
+  padding: clamp(36px, 5.5vw, 76px);
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 6%;
+  align-items: center;
+}
+:is(.ye-stage, .ye-sheet, .ye-preview)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -2;
+  background: repeating-radial-gradient(
+    circle at 95% 120%,
+    transparent 0 26px,
+    #ffffff25 27px,
+    transparent 28px
+  );
+  mask-image: linear-gradient(105deg, transparent 25%, black);
+}
+.ye-stub:after {
+  content: "";
+  height: 17px;
+  width: 60px;
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 1px,
+    transparent 1px 3px,
+    currentColor 3px 6px,
+    transparent 6px 9px
+  );
+  opacity: 0.7;
+  margin-left: auto;
+}
+.ye-kicker {
+  justify-content: flex-start;
+  gap: 7px;
+  font-size: 15px;
+  color: #f6f8ff;
+  font-weight: 700;
+}
+.ye-kicker svg {
+  color: #ffeb94;
+}
+.ye-title {
+  font: 800 clamp(3.1rem, 6.9vw, 6.1rem)/0.98 var(--ed-heading);
+  letter-spacing: -0.065em;
+  color: white;
+  margin: 22px 0;
+}
+.ye-title em {
+  display: block;
+  font: italic 400 1.34em/0.94 var(--ed-script);
+  color: #ffe89c;
+  letter-spacing: -0.04em;
+}
+.ye-copy {
+  max-width: 415px;
+  font-size: clamp(15px, 1.4vw, 18px);
+  line-height: 1.65;
+  color: #f0f4ff;
+  text-wrap: pretty;
+}
+.ye-price {
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+.ye-price strong {
+  font: 700 25px/1 var(--ed-heading);
+}
+.ye-price s {
+  opacity: 0.8;
+}
+.ye-cta {
+  width: fit-content;
+  gap: 16px;
+  padding: 0 26px;
+  min-height: 52px;
+  margin: 24px 0 12px;
+  background: #ffeb9b;
+  color: #152044;
+  border-radius: 40px;
+  font-weight: 800;
+  box-shadow: 0 4px 10px #00156628;
+}
+.ye-cta:hover {
+  background: #fff5c5;
+}
+.ye-launch {
+  gap: 2px 18px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ye-launch a,
+.ye-launch button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ye-launch a:hover,
+.ye-launch button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.ye-offer {
+  max-width: 385px;
+  width: 100%;
+  margin: auto;
+  min-width: 0;
+}
+.ye-ticket {
+  container-type: inline-size;
+  position: relative;
+  color: #101d39;
+  background: #fff;
+  border-radius: 24px;
+  padding: 7%;
+  box-shadow: 0 16px 44px #071f7740;
+}
+.ye-offer .ye-ticket {
+  transform: rotate(5deg);
+}
+.ye-stub {
+  justify-content: flex-start;
+  gap: 7px;
+  color: #2449bd;
+  font-size: clamp(13px, 5cqw, 17px);
+  font-weight: 800;
+}
+.ye-discount {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4%;
+  padding: 6% 0 5%;
+  color: #1849df;
+}
+.ye-discount b {
+  font: 800 36cqw/1 var(--ed-heading);
+  letter-spacing: -0.08em;
+}
+.ye-discount em {
+  font: italic 400 22cqw/1 var(--ed-script);
+  letter-spacing: -0.04em;
+}
+.ye-perf {
+  border-top: 2px dashed #c9d6eb;
+  margin: 0 -2% 6%;
+}
+.ye-ticket p {
+  font-size: clamp(12px, 5cqw, 16px);
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.4;
+}
+.ye-clock {
+  gap: 6%;
+  margin: 42px 0 0;
+  text-align: center;
+}
+.ye-clock span {
+  font-weight: 600;
+  font-size: 12px;
+  min-width: 42px;
+  color: #f2f5ff;
+}
+.ye-clock b {
+  display: block;
+  font: 700 32px/1.1 var(--ed-heading);
+  font-variant-numeric: tabular-nums;
+  color: white;
+  letter-spacing: -0.04em;
+}
+.ye-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #06173799;
+}
+.ye-sheet {
+  position: fixed;
+  z-index: 91;
+  width: min(450px, 100%);
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 28px 28px 0 0;
+  max-height: 92dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+  padding: 32px 22px max(18px, env(safe-area-inset-bottom));
+}
+.ye-sheet .ye-title {
+  font-size: clamp(36px, 9.4vw, 48px);
+  margin: 12px 0 20px;
+}
+.ye-sheet .ye-title em {
+  display: inline;
+  font-size: 1.18em;
+}
+.ye-sheet .ye-ticket {
+  max-width: 300px;
+  padding: 18px;
+  margin: 0 auto 20px;
+}
+.ye-sheet .ye-copy {
+  font-size: 15px;
+}
+.ye-sheet .ye-cta {
+  margin: 20px auto 8px;
+  width: 100%;
+}
+.ye-sheet .ye-launch {
+  justify-content: center;
+}
+.ye-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  color: white;
+  border-radius: 50%;
+  height: 44px;
+  width: 44px;
+}
+.ye-close:hover {
+  background: #ffffff24;
+}
+:is(.ye-stage, .ye-sheet, .ye-ticker) :focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+}
+@media (min-width: 600px) {
+  .ye-sheet {
+    bottom: auto;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 30px;
+  }
+}
+@media (max-width: 760px) {
+  .ye-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    text-align: center;
+    padding: 32px 20px 22px;
+    border-radius: 25px;
+  }
+  .ye-details {
+    display: contents;
+  }
+  .ye-kicker {
+    justify-content: center;
+  }
+  .ye-title {
+    font-size: clamp(39px, 11vw, 66px);
+    margin: 18px 0;
+  }
+  .ye-title em {
+    display: inline;
+    font-size: 1.18em;
+  }
+  .ye-offer {
+    order: 1;
+    max-width: 300px;
+    margin: 24px auto 16px;
+  }
+  .ye-offer .ye-ticket {
+    transform: rotate(-3deg);
+  }
+  .ye-offer .ye-ticket p {
+    font-size: 13px;
+  }
+  .ye-clock {
+    margin-top: 26px;
+  }
+  .ye-clock b {
+    font-size: 27px;
+  }
+  .ye-price {
+    order: 2;
+    margin: 0;
+  }
+  .ye-cta {
+    order: 3;
+    width: min(100%, 350px);
+    margin: 18px 0 8px;
+  }
+  .ye-launch {
+    order: 4;
+    justify-content: center;
+    gap: 0 14px;
+  }
+  .ye-copy {
+    font-size: 14px;
+    max-width: 360px;
+  }
+}
+@media (max-width: 480px) {
+  .ye-ticker {
+    font-size: 12px;
+    gap: 9px;
+    padding-inline: 4px;
+  }
+  .ye-trigger,
+  .ye-ticker a {
+    gap: 4px;
+  }
+  .ye-trigger > span {
+    margin-left: 3px;
+    padding-left: 7px;
+  }
+  .ye-trigger > span span {
+    display: none;
+  }
+}
+@media (max-width: 355px) {
+  .ye-trigger svg {
+    display: none;
+  }
+  .ye-ticker {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ye-sheet[data-state="open"] {
+    animation: ye-enter 0.28s ease-out both;
+  }
+  @keyframes ye-enter {
+    from {
+      opacity: 0;
+      translate: 0 18px;
+    }
+  }
+}
+@media print {
+  .ye-ticker,
+  .ye-overlay,
+  .ye-sheet {
+    display: none;
+  }
+}

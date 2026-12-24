@@ -1,3 +1,5 @@
+import { pageHead } from "@/lib/seo";
+import { BrandLink } from "@/components/shared/brand-link";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   IconArrowRight as ArrowRight,
@@ -18,37 +20,18 @@ import {
 // The actual sign-in/sign-up logic still lives entirely in /auth; this
 // page's only job is to be a crawlable, linkable front door into it.
 export const Route = createFileRoute("/login")({
-  head: () => ({
-    meta: [
-      { title: "Sign in to Edurack · NEET & JEE Prep" },
-      {
-        name: "description",
-        content:
-          "Sign in to Edurack to continue your NEET & JEE exam prep — CBT-style mock tests, smart dashboards and a dedicated mentor ecosystem.",
-      },
-      { property: "og:title", content: "Sign in to Edurack" },
-      {
-        property: "og:description",
-        content:
-          "Log in or create your free Edurack account for NEET & JEE preparation.",
-      },
-      // Intentionally indexable — this is the crawlable counterpart to
-      // the noindex'd /auth flow. Do not add a noindex tag here.
-    ],
-    links: [{ rel: "canonical", href: "https://www.edurack.in/login" }],
+  head: () => pageHead({
+    title:"Sign in to Edurack · NEET & JEE Prep",rawTitle:true,path:"/login",
+    description:"Sign in to continue your NEET and JEE mock tests, review past attempts and access mentor sessions.",
   }),
   component: LoginLandingPage,
 });
 
 function LoginLandingPage() {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="er-entry er-story min-h-screen">
       <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-12 sm:px-6">
-        <Link to="/" className="mb-10 flex items-center gap-2 self-start">
-          <img src="/edurack-logo.webp" alt="Edurack" width={62} height={70} className="h-10 w-auto object-contain" />
-          <span className="font-display text-xl font-extrabold tracking-tight text-foreground">edurack</span>
-        </Link>
-
+        <BrandLink className="mb-10 self-start" />
         <h1 className="font-display text-5xl leading-[1.04] tracking-tight text-foreground sm:text-6xl">
           <span className="block font-light">Welcome back.</span>
           <span className="block font-extrabold">Pick up where you left off.</span>

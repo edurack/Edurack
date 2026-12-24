@@ -10,7 +10,7 @@ export function ActionArt({ kind }: { kind: "ncert" | "questions" | "testCore" |
   }[kind];
   const paint = "url(#" + id + ")";
   return (
-    <svg viewBox="0 0 112 90" aria-hidden className="ed-art" fill="none">
+    <svg viewBox="0 0 112 90" aria-hidden className="admin-art" fill="none">
       <defs>
         <linearGradient id={id} x2=".9" y2="1">
           <stop stopColor={c[0]} />

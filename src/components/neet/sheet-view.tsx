@@ -38,7 +38,7 @@ export function SheetView({ subjectKey, slug, sheet }: { subjectKey: string; slu
   return (
     <>
       <div className="print:hidden"><SiteHeader backLabel="Back to home" /></div>
-      <main className="mx-auto max-w-3xl px-4 py-10 sm:py-14 print:max-w-none print:p-0">
+      <main className="er-guide mx-auto max-w-3xl px-4 py-10 sm:py-14 print:max-w-none print:p-0">
         <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-foreground/55 print:hidden">
           <Link to="/" className="hover:underline">Home</Link><span aria-hidden>/</span>
           <Link to="/neet/chapter-wise-weightage" className="hover:underline">Chapter-wise weightage</Link><span aria-hidden>/</span>

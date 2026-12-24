@@ -1,6 +1,6 @@
-// Festival sales (Diwali, Christmas): pure helpers shared by the server and the browser.
+// Festival sales (Diwali, YEAR END Sale): pure helpers shared by the server and the browser.
 //
-// A sale is switched ON and OFF from the admin portal (Admin → Edurack Pro → "Festival sale"). The theme, the switch,
+// A sale is switched ON and OFF from the admin portal (Admin → Edurack Pro → "Pro campaigns"). The theme, the switch,
 // the discount and the end time live in the database (collection `siteSettings`, key "festival"); see
 // server-functions/festival.ts. Only ONE festival can run at a time. Everything festive reads the settings from there:
 //   OFF → the site looks and charges exactly as normal (no lights, ticker, section, popup or discount).
@@ -32,7 +32,7 @@ export const THEMES: Record<
     prefix: "dw" | "xm";
     /** Suggested discount when the admin picks this festival. */
     defaultPercent: number;
-    /** Suggested end: Diwali (Lakshmi Puja) is 8 Nov 2026, the sale runs two days past it; the Christmas & New Year sale runs through the NCERT Line by Line launch (1 Jan 2027) till 3 Jan. */
+    /** Suggested end: Diwali (Lakshmi Puja) is 8 Nov 2026, the sale runs two days past it; the YEAR END Sale runs through the NCERT Line by Line launch (1 Jan 2027) till 3 Jan. */
     defaultEndsAt: number;
     popupStorageKey: string;
     /** Small pill above the headline. */
@@ -61,16 +61,16 @@ export const THEMES: Record<
     bigWord: "Diwali",
   },
   christmas: {
-    label: "Christmas & New Year",
+    label: "YEAR END Sale",
     prefix: "xm",
     defaultPercent: 25,
     defaultEndsAt: Date.parse("2027-01-03T23:59:59+05:30"),
-    popupStorageKey: "edurack-christmas-popup-2026-v2",
-    kicker: "Christmas & New Year Sale",
-    headWord: "Year-End Sale",
-    greeting: "Merry Christmas",
-    tape: "Christmas & New Year sale",
-    pitch: "Bigger learning. A new beginning.",
+    popupStorageKey: "edurack-year-end-sale-2026",
+    kicker: "YEAR END Sale",
+    headWord: "YEAR END Sale",
+    greeting: "YEAR END Sale",
+    tape: "YEAR END Sale",
+    pitch: "Save on Edurack Pro.",
     bigWord: "2027",
   },
 };
@@ -88,7 +88,7 @@ export const FESTIVAL_SALE = {
 } as const;
 
 /**
- * The release the Christmas & New Year sale builds up to: NCERT Line by Line (chapter-wise, topic-wise NCERT questions).
+ * The release the YEAR END Sale builds up to: NCERT Line by Line (chapter-wise, topic-wise NCERT questions).
  * The launch moment is fixed (midnight, 1 Jan 2027, India time) and separate from the admin-editable sale end. Once it passes, the countdown
  * turns into a "Live now" state by itself.
  */
@@ -105,15 +105,15 @@ export const NCERT_LAUNCH = {
 export const isNcertLaunched = (now: number = Date.now()): boolean => now >= NCERT_LAUNCH.at;
 
 /**
- * Title, description and share image for the homepage while the Christmas & New Year sale is live (so Google, WhatsApp, LinkedIn and X
- * show the sale and the NCERT Line by Line launch). Null whenever it is not, and the homepage keeps its normal tags.
+ * Title, description and share image for the homepage while the YEAR END Sale is live (so Google, WhatsApp, LinkedIn and X
+ * show the active offer). Null whenever it is not, and the homepage keeps its normal tags.
  */
 export function festivalLandingSeo(s: FestivalSettings | null | undefined, now: number = Date.now()): { title: string; description: string; image: string } | null {
   if (!s || s.theme !== "christmas" || !isFestivalActive(s, now)) return null;
   return {
-    title: "Christmas & New Year Sale + NCERT Line by Line | Edurack",
-    description: `Flat ${s.discountPercent}% off Edurack Pro in the Christmas & New Year Sale. NCERT Line by Line launches ${NCERT_LAUNCH.dateLabel}: ${NCERT_LAUNCH.questionCount} questions over every NCERT chapter and topic.`,
-    image: "/og-christmas-ncert-launch.jpg",
+    title: "YEAR END Sale | Edurack Pro for NEET & JEE",
+    description: `Save ${s.discountPercent}% on every Edurack Pro plan until ${festivalEndLabel(s.endsAt)} IST. Practise NEET and JEE questions, build timed mocks and review solutions.`,
+    image: "/og-year-end.jpg",
   };
 }
 
@@ -155,6 +155,7 @@ const NO_AMBIENT = [
   "/test-result",
   "/simulator",
   "/pyq-drill",
+  "/pyq",
   "/lecture",
   "/mentor-session",
   "/mentor-onboarding",
@@ -181,7 +182,6 @@ const PROMO_PAGES = [
   "/jee",
   "/jee-main-2027",
   "/mentorship-sessions",
-  "/pyq",
 ] as const;
 export const promoAllowed = (path: string) => matches(path, PROMO_PAGES);
 /** The popup skips the sale page itself and the blog (which has its own free-test popup). */

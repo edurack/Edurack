@@ -1,10 +1,11 @@
+import { BrandLink } from "@/components/shared/brand-link";
 // Standalone Promoter auth page. Deliberately NOT sharing anything with
 // /admin/auth (admin.auth.tsx) or the mentor login flow — promoters are
 // outsiders, so they get their own route, their own session storage key,
 // and their own server functions (promoter-auth.ts).
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
-import { IconArrowRight as ArrowRight, IconEye as Eye, IconKey as KeyRound, IconLoader2 as Loader2, IconLock as Lock, IconSpeakerphone as Megaphone, IconUser as User } from "@tabler/icons-react";
+import { IconArrowRight as ArrowRight, IconEye as Eye, IconKey as KeyRound, IconLoader2 as Loader2, IconLock as Lock, IconUser as User } from "@tabler/icons-react";
 import { EyeOff } from "lucide-react"; // TODO: no Tabler mapping found yet
 import {
   promoterLogin,
@@ -36,15 +37,13 @@ function PromoterAuthPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
+    <div className="er-entry relative min-h-screen overflow-hidden">
 
       <div className="mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-10">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <div className="clay flex h-12 w-12 items-center justify-center">
-            <Megaphone className="h-5 w-5 text-[var(--sky-deep)]" />
-          </div>
+          <BrandLink />
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-foreground/60">
-            Edurack Promoters
+            Promoter portal
           </p>
         </div>
 

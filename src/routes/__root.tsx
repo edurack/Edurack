@@ -34,15 +34,10 @@ import { DEFAULT_FESTIVAL_SETTINGS } from "../lib/festival";
 // ─── Site-wide SEO constants ────────────────────────────────────────────────
 // One place to change branding/copy. Nothing here is exam-specific on
 // purpose — Edurack serves every exam and course, not just one.
-const SITE_URL = "https://www.edurack.in"; // must match sitemap + lib/seo.ts
-const SITE_NAME = "Edurack";
+import { SITE_URL, SITE_NAME, DEFAULT_OG_IMAGE as OG_IMAGE } from "@/lib/seo";
 const SITE_TITLE = "Edurack — Mock Tests, Live Mentors & Batches for Exam Prep";
 const SITE_DESCRIPTION =
   "Prepare smarter with Edurack: real exam-style CBT mock tests with deep analytics, 1:1 and group mentorship, live sessions and recorded lectures — all in one platform.";
-// Must be an absolute URL and a real file: 1200×630 PNG/JPG placed at
-// /public/og-image.png. Social platforms ignore relative image paths.
-const OG_IMAGE = `${SITE_URL}/og-image.png`;
-
 // Structured data — lets Google show the site name and understand what
 // Edurack is. Organization + WebSite are safe at the root because they
 // describe the whole site, not one page.
@@ -54,7 +49,7 @@ const structuredData = {
       "@id": `${SITE_URL}/#organization`,
       name: SITE_NAME,
       url: SITE_URL,
-      logo: `${SITE_URL}/favicon.ico`,
+      logo: `${SITE_URL}/icon-512.png`,
       description: SITE_DESCRIPTION,
       areaServed: "IN",
       // Disambiguation: other, unrelated businesses use similar names.
@@ -112,7 +107,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   useEffect(() => reportError(error), [error]);
@@ -149,7 +144,7 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  // Is a festival sale (Diwali / Christmas) switched on (Admin → Edurack Pro)? Loaded here so the festive UI is in the server-rendered HTML.
+  // Is a festival sale (Diwali / YEAR END Sale) switched on (Admin → Edurack Pro)? Loaded here so the festive UI is in the server-rendered HTML.
   // Never blocks or breaks a page: if it can't be read, the sale counts as off and the site is normal.
   loader: async () => {
     try {
@@ -187,8 +182,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: SITE_TITLE },
       { property: "og:description", content: SITE_DESCRIPTION },
       { property: "og:image", content: OG_IMAGE },
-      { property: "og:image:width", content: "1200" },
-      { property: "og:image:height", content: "630" },
       { property: "og:image:alt", content: "Edurack — mock tests, live mentors and batches for exam prep" },
 
       // Twitter / X
@@ -200,6 +193,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel:"apple-touch-icon",href:"/apple-touch-icon.png" },
+      { rel:"alternate",type:"application/atom+xml",title:"Edurack updates",href:"/whats-new/feed.xml" },
     ],
     scripts: [
       {
@@ -239,11 +234,11 @@ function RootComponent() {
       <ThemeProvider>
         <AuthProvider>
           <AnalyticsProvider />
-          {/* Festival layer (Diwali / Christmas). Renders nothing unless a sale is switched on (see lib/festival.ts). */}
+          {/* Festival layer (Diwali / YEAR END Sale). Renders nothing unless a sale is switched on (see lib/festival.ts). */}
           <FestivalLayer />
           <Outlet />
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
-}
+}

@@ -1,3 +1,4 @@
+import { BrandLink } from "@/components/shared/brand-link";
 // Promoter dashboard shell. Session is a plain localStorage token (set by
 // promoter.auth.tsx), verified against getPromoterSession on mount — no
 // Firebase involved anywhere in this file, matching the promoter auth
@@ -91,7 +92,7 @@ function PromoterDashboardPage() {
   }
 
   return (
-    <div className="relative min-h-screen">
+    <div className="er-portal relative min-h-screen">
 
       <div className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-background py-5 md:flex">
@@ -174,17 +175,13 @@ function SidebarContent({
   return (
     <>
       {!compactHeader && (
-        <div className="mb-4 flex items-center gap-2 px-3">
-          <div className="clay flex h-9 w-9 shrink-0 items-center justify-center">
-            <Megaphone className="h-4 w-4 text-[var(--sky-deep)]" />
-          </div>
-          <span className="truncate font-display text-sm font-bold tracking-tight text-foreground">
-            Promoter Portal
-          </span>
+        <div className="er-portal-brand">
+          <BrandLink />
+          <span>Promoter portal</span>
         </div>
       )}
 
-      <nav className="flex-1 space-y-1 px-3">
+      <nav aria-label="Promoter navigation" className="flex-1 space-y-1 overflow-y-auto px-3">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.key;
@@ -192,9 +189,10 @@ function SidebarContent({
             <button
               key={t.key}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => onSelect(t.key)}
               className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                active ? "clay-btn text-white" : "text-foreground/70 hover:bg-foreground/5"
+                active ? "bg-secondary text-primary" : "text-foreground/70 hover:bg-secondary"
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />

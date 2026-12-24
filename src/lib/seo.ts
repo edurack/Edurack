@@ -9,7 +9,15 @@
 
 export const SITE_URL = "https://www.edurack.in";
 export const SITE_NAME = "Edurack";
-export const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.png`; // 1200×630, put in /public
+export const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.png`;
+
+export const PUBLIC_ROBOTS =
+  "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
+
+// Prevent a title, answer or user-submitted excerpt from closing the script tag.
+export function jsonForScript(value: unknown) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
 
 const BRAND_SUFFIX = " · Edurack";
 
@@ -46,24 +54,55 @@ export function pageHead(seo: PageSeo): { meta: any[]; links: any[]; scripts: an
   const description = truncate(seo.description, 160);
   const url = `${SITE_URL}${seo.path}`;
   const image = absolute(seo.image);
-  const ld = seo.jsonLd ? (Array.isArray(seo.jsonLd) ? seo.jsonLd : [seo.jsonLd]) : [];
+  const ld = seo.jsonLd ? (Array.isArray(seo.jsonLd) ? [...seo.jsonLd] : [seo.jsonLd]) : [];
+  if (
+    !ld.some((item) =>
+      ["WebPage", "CollectionPage", "AboutPage", "ProfilePage", "FAQPage", "ContactPage"].includes(
+        String(item["@type"]),
+      ),
+    )
+  ) {
+    ld.unshift({
+      "@context": "https://schema.org",
+      "@type":
+        seo.path === "/contact"
+          ? "ContactPage"
+          : ["/explore", "/tools", "/free-resources", "/blog"].includes(seo.path.split("?")[0])
+            ? "CollectionPage"
+            : "WebPage",
+      "@id": url + "#webpage",
+      url,
+      name: title,
+      description: seo.description,
+      inLanguage: "en-IN",
+      isPartOf: { "@id": SITE_URL + "/#website" },
+      publisher: { "@id": SITE_URL + "/#organization" },
+    });
+  }
 
   return {
     meta: [
       { title },
       { name: "description", content: description },
-      { name: "robots", content: "index, follow, max-image-preview:large, max-snippet:-1" },
+      { name: "robots", content: PUBLIC_ROBOTS },
       { property: "og:type", content: seo.type ?? "website" },
       { property: "og:url", content: url },
       { property: "og:title", content: seo.title },
       { property: "og:description", content: description },
       { property: "og:image", content: image },
+      { property: "og:image:alt", content: seo.title },
+      ...(image === DEFAULT_OG_IMAGE || image === SITE_URL + "/og-year-end.jpg"
+        ? [
+            { property: "og:image:width", content: "1200" },
+            { property: "og:image:height", content: "630" },
+          ]
+        : []),
       { name: "twitter:title", content: seo.title },
       { name: "twitter:description", content: description },
       { name: "twitter:image", content: image },
     ],
     links: [{ rel: "canonical", href: url }],
-    scripts: ld.map((obj) => ({ type: "application/ld+json", children: JSON.stringify(obj) })),
+    scripts: ld.map((obj) => ({ type: "application/ld+json", children: jsonForScript(obj) })),
   };
 }
 

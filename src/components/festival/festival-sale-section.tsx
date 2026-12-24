@@ -13,7 +13,7 @@ import type { ProFeatureKey } from "@/lib/pro";
 import { track } from "@/lib/analytics";
 
 import { Sparkles, Tape } from "./festival-decor";
-import { WinterSaleSection } from "./winter-section";
+import { YearEndSection } from "./year-end";
 import { OfferHeadline, PriceLine } from "./sale-offer";
 import { SaleCountdown } from "./sale-countdown";
 import "./festival-fonts";
@@ -29,14 +29,14 @@ const TILES: { key: ProFeatureKey; icon: typeof Infinity; title: string; body: s
 ];
 
 /**
- * The homepage festival sale (Diwali or Christmas, whichever the admin has switched on). Drop it between any two sections; it renders nothing outside the sale window,
+ * The homepage festival sale (Diwali or YEAR END Sale, whichever the admin has switched on). Drop it between any two sections; it renders nothing outside the sale window,
  * so it can stay in the page without ever showing up late. Built phone-first: one centred column that
  * becomes a two-column layout from the lg breakpoint.
  */
 export function FestivalSaleSection() {
   const settings = useFestivalSettings();
   if (!isFestivalActive(settings)) return null;
-  if (settings.theme === "christmas") return <WinterSaleSection settings={settings} />; // the dark aurora Christmas & New Year stage (NCERT Line by Line launch)
+  if (settings.theme === "christmas") return <YearEndSection settings={settings} />;
   const theme = settings.theme;
   const t = THEMES[theme];
   const p = t.prefix;

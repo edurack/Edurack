@@ -1,3 +1,4 @@
+import { BrandLink } from "@/components/shared/brand-link";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { noindexHead } from "@/lib/seo";
 import { useState, type FormEvent } from "react";
@@ -59,9 +60,10 @@ function InternAuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="clay w-full max-w-sm p-6 sm:p-8">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">Edurack Intern Portal</h1>
+    <div className="er-entry flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <BrandLink className="mb-6" />
+      <div className="clay w-full max-w-md p-6 sm:p-8">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">Intern portal</h1>
         <p className="mt-1 text-sm text-foreground/60">
           {mode === "login" ? "Sign in to see your assigned tasks." : "Claim your invite to create an account."}
         </p>

@@ -166,24 +166,22 @@ function Hero({ tree }: { tree: PyqTree }) {
   const left = Math.max(0, total - attempted);
   const pct = pctOf(solved, total);
   return (
-    <section className="ink-section relative overflow-hidden rounded-3xl p-5 sm:p-7" aria-label="Your PYQ progress">
-      <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-sky-400/25 blur-3xl" aria-hidden />
-      <div className="pointer-events-none absolute -bottom-24 -left-10 h-48 w-48 rounded-full bg-emerald-400/20 blur-3xl" aria-hidden />
+    <section className="er-progress relative overflow-hidden rounded-3xl p-5 sm:p-7" aria-label="Your PYQ progress">
       <div className="relative flex items-center gap-4 sm:gap-6">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-sky-300">PYQ Practice</p>
-          <h1 className="mt-1 font-display text-2xl font-extrabold leading-tight text-white sm:text-3xl">Previous year questions, chapter by chapter</h1>
-          <p className="mt-2 text-sm text-white/80">
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">PYQ Practice</p>
+          <h1 className="mt-1 font-display text-2xl font-extrabold leading-tight text-foreground sm:text-3xl">Past papers, <em className="er-script text-primary">chapter by chapter.</em></h1>
+          <p className="mt-2 text-sm text-muted-foreground">
             {total > 0 ? (
               <>
-                <span className="font-bold text-white">{solved}</span> of {total} solved
+                <span className="font-bold text-foreground">{solved}</span> of {total} solved
               </>
             ) : (
               "Pick a subject to begin."
             )}
           </p>
         </div>
-        {total > 0 && <Ring pct={pct} size={88} stroke={9} color="#7dd3fc" onDark label={`${solved} of ${total} questions solved`} />}
+        {total > 0 && <Ring pct={pct} size={88} stroke={9} color="var(--primary)" label={`${solved} of ${total} questions solved`} />}
       </div>
       {total > 0 && (
         <dl className="relative mt-5 grid grid-cols-3 gap-2">
@@ -192,9 +190,9 @@ function Hero({ tree }: { tree: PyqTree }) {
             ["Attempted", attempted],
             ["Still to try", left],
           ].map(([k, v]) => (
-            <div key={k as string} className="rounded-2xl bg-white/10 px-3 py-2.5">
-              <dd className="text-lg font-extrabold text-white sm:text-xl">{v}</dd>
-              <dt className="text-xs font-semibold text-white/75">{k}</dt>
+            <div key={k as string} className="rounded-2xl border border-border bg-white px-3 py-2.5">
+              <dd className="text-lg font-extrabold text-foreground sm:text-xl">{v}</dd>
+              <dt className="text-xs font-semibold text-muted-foreground">{k}</dt>
             </div>
           ))}
         </dl>
@@ -311,7 +309,7 @@ function ChapterList({ chapters, color, onOpen }: { chapters: (Counts & { chapte
           </label>
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Filter chapters">
             {FILTERS.map((f) => (
-              <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)} className={cn("min-h-9 shrink-0 rounded-full px-4 text-[13px] font-bold transition-colors motion-reduce:transition-none", focusRing, filter === f.key ? "bg-foreground text-background" : "bg-foreground/[0.07] text-foreground/75 hover:bg-foreground/10")}>
+              <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)} className={cn("min-h-9 shrink-0 rounded-full px-4 text-[13px] font-bold transition-colors motion-reduce:transition-none", focusRing, filter === f.key ? "bg-primary text-white" : "bg-foreground/[0.07] text-foreground/75 hover:bg-foreground/10")}>
                 {f.label}
               </button>
             ))}

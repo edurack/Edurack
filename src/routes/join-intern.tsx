@@ -187,7 +187,7 @@ function JoinInternPage() {
 
       <main>
         {/* Hero — same light/bold headline pairing + scroll-reveal as the homepage */}
-        <section className="py-14 sm:py-20">
+        <section className="er-story py-14 sm:py-20">
           <div className={WRAP}>
             <Rise className="mx-auto max-w-2xl text-center">
               <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">
@@ -195,8 +195,8 @@ function JoinInternPage() {
                 Internship Program
               </div>
               <h1 className="mt-6 font-display text-4xl leading-[1.05] tracking-tight sm:text-5xl">
-                <span className="block font-light">Intern</span>
-                <span className="block font-extrabold">at EDURACK.</span>
+                <span className="block font-light">Build with us</span>
+                <span className="block font-extrabold">as an intern.</span>
               </h1>
               <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
                 Help build the question bank NEET, JEE, CUET, and IPMAT aspirants prep from. Apply below

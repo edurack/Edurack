@@ -321,8 +321,8 @@ export function DrillResultView({ result, onBack }: { result: DrillResult; onBac
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none">
-      <div className="clay p-6 text-center sm:p-8">
-        <p className="text-xs font-semibold uppercase tracking-wide text-foreground/50">Quick Mock result</p>
+      <div className="er-progress p-6 text-center sm:p-8">
+        <h1 className="text-xl font-bold tracking-tight">Quick Mock <em className="er-script text-primary">result</em></h1>
         <p className="font-display mt-2 text-5xl font-bold text-foreground">
           {result.score}
           <span className="text-xl font-semibold text-foreground/40"> / {result.maxScore}</span>

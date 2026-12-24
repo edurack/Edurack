@@ -143,7 +143,7 @@ function DrillPage() {
   return (
     <div className="relative min-h-screen overflow-hidden">
       <AppHeader user={user} />
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+      <main className="er-study mx-auto max-w-3xl px-4 py-6 sm:px-6">
         {error && !state ? (
           <div className="clay mx-auto max-w-md p-8 text-center">
             <AlertCircle className="mx-auto h-7 w-7 text-foreground/40" strokeWidth={1.5} />

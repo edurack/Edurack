@@ -1,3 +1,4 @@
+import { PageIntro } from "@/components/shared/page-intro";
 // src/routes/free-resources.tsx
 //
 // Open library of notes, PYQ papers, formula sheets, etc. for NEET / JEE / CUET / IPMAT.
@@ -141,13 +142,12 @@ function FreeResourcesPage() {
   return (
     <>
       <SiteHeader backLabel="Back to home" />
-      <main className="mx-auto max-w-5xl px-4 py-14">
-        <div className="mb-8">
-          <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">Free resources for NEET, JEE &amp; more</h1>
-          <p className="mt-1 text-sm text-foreground/60">Notes, previous year papers, formula sheets and planners — free for everyone. No login needed.</p>
-        </div>
+      <main className="er-library mx-auto max-w-6xl px-5 pb-16">
+        <PageIntro label="Free resources" title="Your study" accent="library.">
+          Find notes, past papers, formula sheets and planners for your exam. Download any resource for free.
+        </PageIntro>
 
-        <div className="mb-6 flex flex-wrap items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
           <div role="group" aria-label="Filter by exam" className="flex flex-wrap gap-2">
             <Chip active={!search.exam} onClick={() => set({ exam: undefined })}>All exams</Chip>
             {RESOURCE_EXAMS.filter((e) => e !== "all").map((e) => <Chip key={e} active={search.exam === e} onClick={() => set({ exam: e })}>{RESOURCE_EXAM_LABELS[e]}</Chip>)}
@@ -169,21 +169,21 @@ function FreeResourcesPage() {
         ) : (
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {data.items.map((r) => (
-              <li key={r.id} className="clay flex flex-col p-5">
+              <li key={r.id} className="er-document clay flex flex-col gap-4 p-5 sm:p-6">
                 <div className="flex items-start gap-3">
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><FileText className="h-5 w-5" aria-hidden="true" /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{RESOURCE_EXAM_LABELS[r.exam]}</span>
-                      <span className="text-[11px] text-foreground/45">{RESOURCE_CATEGORY_LABELS[r.category]}{r.subject ? ` · ${r.subject}` : ""}</span>
+                      <span className="text-xs text-muted-foreground">{RESOURCE_CATEGORY_LABELS[r.category]}{r.subject ? ` · ${r.subject}` : ""}</span>
                     </div>
-                    <p className="mt-1 text-sm font-bold leading-snug text-foreground">{r.title}</p>
-                    {r.description && <p className="mt-1 line-clamp-2 text-xs text-foreground/60">{r.description}</p>}
+                    <h2 className="mt-2 text-xl font-bold leading-tight tracking-tight">{r.title}</h2>
+                    {r.description && <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{r.description}</p>}
                   </div>
                 </div>
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <p className="text-[11px] text-foreground/45">{documentKindLabel(r.mimeType, r.fileName)}{r.sizeBytes ? ` · ${formatFileSize(r.sizeBytes)}` : ""}{r.downloads > 0 ? ` · ${r.downloads.toLocaleString("en-IN")} downloads` : ""}</p>
-                  <button type="button" onClick={() => handleDownload(r)} disabled={busyId === r.id} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-foreground px-4 text-xs font-bold text-background disabled:opacity-60">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                  <p className="text-xs text-muted-foreground">{documentKindLabel(r.mimeType, r.fileName)}{r.sizeBytes ? ` · ${formatFileSize(r.sizeBytes)}` : ""}{r.downloads > 0 ? ` · ${r.downloads.toLocaleString("en-IN")} downloads` : ""}</p>
+                  <button type="button" onClick={() => handleDownload(r)} disabled={busyId === r.id} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-white hover:bg-primary/90 disabled:opacity-60">
                     {busyId === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download
                   </button>
                 </div>
@@ -194,7 +194,7 @@ function FreeResourcesPage() {
         )}
 
         <section aria-labelledby="fr-faq" className="mt-16">
-          <h2 id="fr-faq" className="font-display text-xl font-bold tracking-tight text-foreground">Free study material: quick answers</h2>
+          <h2 id="fr-faq" className="font-display text-xl font-bold tracking-tight text-foreground">Questions about downloads</h2>
           <dl className="mt-4 space-y-4">
             {FAQS.map((f) => (
               <div key={f.q} className="clay p-5">
@@ -212,7 +212,7 @@ function FreeResourcesPage() {
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button onClick={onClick} aria-pressed={active} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${active ? "bg-foreground text-background" : "clay-chip text-foreground/60"}`}>
+    <button onClick={onClick} aria-pressed={active} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${active ? "bg-primary text-white" : "clay-chip text-muted-foreground"}`}>
       {children}
     </button>
   );

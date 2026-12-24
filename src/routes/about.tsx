@@ -69,7 +69,7 @@ function AboutPage() {
 
       <main>
         {/* ── Hero: the problem, stated plainly ─────────────────────── */}
-        <section className="py-16 sm:py-24">
+        <section className="er-story py-16 sm:py-24">
           <div className={WRAP}>
             <Rise className="mx-auto max-w-3xl text-center">
               <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">
@@ -77,13 +77,11 @@ function AboutPage() {
                 About Edurack
               </div>
               <h1 className="mt-6 font-display text-4xl leading-[1.05] tracking-tight sm:text-5xl">
-                <span className="block font-light">Most students prepare for NEET and JEE</span>
-                <span className="block font-extrabold">on tools that don't look like the exam.</span>
+                <span className="block font-light">Practice that feels</span>
+                <span className="block font-extrabold">like exam day.</span>
               </h1>
               <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-                Practice tests are usually a PDF, a generic quiz app, or a scanned paper — nothing like the real NTA
-                computer-based test screen a student sits down to on exam day. Edurack exists to close that gap: an
-                exact CBT replica to practice on, and a marketplace of exam-rank-verified mentors to learn from.
+                We built Edurack so NEET and JEE aspirants can work through real questions, practise under time pressure and learn from every attempt. Our simulator brings the exam interface into everyday study.
               </p>
             </Rise>
           </div>

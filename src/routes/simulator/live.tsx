@@ -1,3 +1,6 @@
+import { BrandLink } from "@/components/shared/brand-link";
+import { PageIntro } from "@/components/shared/page-intro";
+import { IconArrowRight } from "@tabler/icons-react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { usePreferredExam } from "@/components/landing/use-preferred-exam";
 import { pageHead } from "@/lib/seo";
@@ -263,38 +266,27 @@ function SimulatorLivePage() {
   // ── Screen 1: track selection ────────────────────────────────────────
   if (phase === "select" || !track) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
-        <div className="clay w-full max-w-lg p-6 text-center sm:p-10">
-          <div className="clay-chip mx-auto inline-flex items-center gap-2 px-4 py-1.5 text-xs font-semibold text-sky-700">
-            <Sparkles className="h-3.5 w-3.5" />
-            Free CBT Demo
-          </div>
-          <h1 className="font-display mt-4 text-xl font-bold text-foreground sm:text-2xl">
-            Which track are you preparing for?
-          </h1>
-          <p className="mt-2 text-sm text-foreground/60">
-            30 questions in 20 minutes. Choose a track to start the timer.
-          </p>
-          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <button
-              onClick={() => startTrack("PCB")}
-              style={preferred === "neet" ? undefined : { background: "var(--sky-soft)", color: "inherit" }}
-              className="clay-btn flex flex-col items-center gap-1 rounded-2xl px-4 py-6 text-center"
-            >
-              <span className="text-base font-bold">NEET Track</span>
-              <span className="text-xs font-normal opacity-80">Physics · Chemistry · Biology</span>
-            </button>
-            <button
-              onClick={() => startTrack("PCM")}
-              style={preferred === "jee" ? undefined : { background: "var(--sky-soft)", color: "inherit" }}
-              className="clay-btn flex flex-col items-center gap-1 rounded-2xl px-4 py-6 text-center"
-            >
-              <span className="text-base font-bold">JEE Track</span>
-              <span className="text-xs font-normal opacity-80">Physics · Chemistry · Mathematics</span>
-            </button>
-          </div>
+      <main className="er-entry er-select">
+        <BrandLink />
+        <PageIntro label="Free CBT demo" title="Choose your" accent="exam." icon={<Clock size={16} aria-hidden />}>
+          30 questions in 20 minutes. The timer starts when you pick a track.
+        </PageIntro>
+        <div className="er-tracks">
+          {(["PCB", "PCM"] as const).map((key) => {
+            const neet = key === "PCB";
+            const selected = preferred === (neet ? "neet" : "jee");
+            return (
+              <button type="button" key={key} onClick={() => startTrack(key)} className="er-track" data-preferred={selected}>
+                <span className={neet ? "er-model" : "er-model er-atom"} aria-hidden />
+                <strong>{TRACK_TITLE[key]}</strong>
+                <span>{TRACK_SUBJECTS[key].join(" · ")}</span>
+                <span className="er-start">Start test <IconArrowRight size={18} aria-hidden /></span>
+              </button>
+            );
+          })}
         </div>
-      </div>
+        <Link to="/" className="mt-9 text-sm font-semibold text-muted-foreground hover:text-primary">Back to home</Link>
+      </main>
     );
   }
 
@@ -353,7 +345,7 @@ function SimulatorLivePage() {
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="er-test min-h-screen bg-background">
       <header className="clay mx-3 mt-3 flex flex-col gap-3 p-4 sm:mx-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="font-display text-lg font-bold tracking-tight text-foreground">
@@ -423,7 +415,7 @@ function SimulatorLivePage() {
                 ))}
               </div>
 
-              <div className="mt-6 flex flex-wrap gap-2">
+              <div className="er-save mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 <button
                   onClick={saveAndNext}
                   className="clay-btn rounded-full px-5 py-2.5 text-xs font-bold uppercase tracking-wide"
@@ -439,14 +431,14 @@ function SimulatorLivePage() {
                 </button>
                 <button
                   onClick={clearResponse}
-                  className="clay-btn-ghost rounded-full px-5 py-2.5 text-xs font-bold uppercase tracking-wide"
+                  className="clay-btn-ghost col-span-2 rounded-full px-5 py-2.5 text-xs font-bold uppercase tracking-wide"
                 >
                   Clear Response
                 </button>
               </div>
 
-              <div className="mt-4 flex items-center justify-between">
-                <div className="flex gap-2">
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="er-pager grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.45fr)] gap-2 sm:flex sm:flex-wrap">
                   <button
                     disabled={currentIndex === 0}
                     onClick={() => goTo(currentIndex - 1)}
@@ -507,7 +499,7 @@ function DemoResultView({ result, track, saving }: { result: DemoResult; track: 
   const percentage = result.totalMarks > 0 ? Math.round((result.score / result.totalMarks) * 100) : 0;
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-background">
+    <div className="er-entry relative min-h-screen overflow-hidden bg-background">
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute -top-32 -left-20 h-96 w-96 rounded-full bg-[var(--sky-soft)] opacity-60 blur-3xl" />
         <div className="absolute top-1/3 -right-24 h-[28rem] w-[28rem] rounded-full bg-[var(--teal-soft)] opacity-60 blur-3xl" />
@@ -525,9 +517,9 @@ function DemoResultView({ result, track, saving }: { result: DemoResult; track: 
           <p className="mt-1 text-sm font-semibold text-[var(--sky-deep)]">{percentage}%</p>
           {saving && <p className="mt-1 text-xs text-foreground/40">Saving your result…</p>}
 
-          <div className="mt-6 grid grid-cols-4 gap-3 text-sm">
-            <StatBox icon={CheckCircle2} color="text-[var(--mint-soft)]" value={result.correctCount} label="Correct" />
-            <StatBox icon={XCircle} color="text-[var(--coral-soft)]" value={result.incorrectCount} label="Incorrect" />
+          <div className="mt-6 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <StatBox icon={CheckCircle2} color="text-emerald-700" value={result.correctCount} label="Correct" />
+            <StatBox icon={XCircle} color="text-destructive" value={result.incorrectCount} label="Incorrect" />
             <StatBox icon={MinusCircle} color="text-foreground/40" value={result.unansweredCount} label="Skipped" />
             <StatBox icon={Clock} color="text-foreground/40" value={result.timeTakenMinutes} label="Minutes" />
           </div>

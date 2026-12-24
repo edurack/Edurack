@@ -313,7 +313,7 @@ export function AdminWorkspace({
         )}
         <div className="mt-auto pt-5">{item("dangerZone")}</div>
       </nav>
-      <div className="ed-account">
+      <div className="admin-account">
         <span>{(name || email || "A")[0].toUpperCase()}</span>
         <div className="min-w-0">
           <strong className="block truncate">{name || "Administrator"}</strong>
@@ -345,7 +345,7 @@ export function AdminWorkspace({
               {nav}
             </SheetContent>
           </Sheet>
-          <div className="ed-trail">
+          <div className="admin-trail">
             {active === "overview" ? (
               <>
                 <span className="lg:hidden">Edurack Admin</span>

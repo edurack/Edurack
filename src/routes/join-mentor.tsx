@@ -240,27 +240,16 @@ function JoinMentorPage() {
 
       <main>
         {/* Hero — same light/bold headline pairing + scroll-reveal as the homepage */}
-        <section className="py-14 sm:py-20">
+        <section className="er-story py-14 sm:py-20">
           <div className={WRAP}>
             <Rise className="mx-auto max-w-2xl text-center">
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-primary sm:text-sm">
-                  <Sparkles className="h-4 w-4" />
-                  Creator Application
-                </span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-foreground sm:text-sm">
-                  <span className="h-2 w-2 rounded-full bg-primary" />
-                  EDURACK is live
-                </span>
-              </div>
+              <div className="er-eyebrow"><Sparkles size={16} aria-hidden /> Mentor applications</div>
               <h1 className="mt-6 font-display text-4xl leading-[1.05] tracking-tight sm:text-5xl">
-                <span className="block font-light">Join EDURACK</span>
+                <span className="block font-light">Join Edurack</span>
                 <span className="block font-extrabold">as a mentor.</span>
               </h1>
               <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
-                EDURACK is live now, helping NEET and JEE aspirants prep smarter, with CUET and IPMAT coming soon. Tell us
-                about your background and the batch you'd like to run — our team reviews every
-                application before your mentor space goes live.
+                Share your experience with NEET and JEE aspirants. Tell us about your background and the batch you’d like to run. Our team reviews every application.
               </p>
             </Rise>
           </div>

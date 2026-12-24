@@ -2,7 +2,7 @@
 // markup always matches what people can see. Keep answers short, factual and answer-first (they are
 // what search snippets and AI answer engines quote), and consistent with /faq and /llms.txt.
 // Like /faq, this makes no user-count or "trusted by" claims.
-export const LANDING_LAST_UPDATED = "2026-11-02"; // bump when the copy or exam status on the homepage changes
+export const LANDING_LAST_UPDATED = "2026-12-24"; // bump when the copy or exam status on the homepage changes
 
 export const LANDING_FAQS: { q: string; a: string }[] = [
   {
@@ -15,7 +15,7 @@ export const LANDING_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Is Edurack free?",
-    a: "You can start free. The CBT demo needs no sign-up, and you can practise without paying. Mentor batches and test series are paid: each mentor sets the price of their own batch, and you see it before you pay.",
+    a: "You can start free. The CBT demo needs no sign-up, and you can practise without paying. Mentors set their own prices for paid batches and test series. You can see the price before you pay.",
   },
   {
     q: "How is an Edurack mock test different from a normal quiz?",
@@ -23,7 +23,7 @@ export const LANDING_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What do I see after a test?",
-    a: "A subject- and topic-wise breakdown of every attempt, not just a final score, so you can see which chapters are actually costing you marks.",
+    a: "You get a score and a breakdown by subject and topic. Use it to spot the chapters where you lost marks.",
   },
   {
     q: "Can I practise previous year questions chapter-wise?",
@@ -31,7 +31,7 @@ export const LANDING_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Who are the mentors, and are their credentials verified?",
-    a: "Mentors are independent: they design, price and run their own batches. Each mentor must verify the exam rank, institution and credentials shown on their profile before publishing a batch, and falsified credentials are grounds for removal.",
+    a: "Independent mentors design, price and run their own batches. Each mentor must verify the exam rank, institution and credentials shown on their profile before publishing a batch, and falsified credentials are grounds for removal.",
   },
   {
     q: "Is Edurack a new platform?",

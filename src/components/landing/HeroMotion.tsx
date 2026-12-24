@@ -1,26 +1,27 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  useScroll,
-  useTransform,
-} from "motion/react";
-import {
-  IconArrowRight as ArrowRight,
-  IconChartBar as ChartBar,
-  IconChecks as Checks,
-  IconClock as Clock,
-  IconPlayerPlayFilled as Play,
-  IconUsers as Users,
-  IconVideo as Video,
+  IconArrowRight,
+  IconArrowUpRight,
+  IconAtom,
+  IconBook2,
+  IconChevronRight,
+  IconPlayerPlayFilled,
+  IconStethoscope,
 } from "@tabler/icons-react";
-import { DEMO_EXAM_KEYS, EXAM_DEMOS, toneOf, type DemoExam, type ExamDemo } from "./exam-demos";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { NCERT_LAUNCH } from "@/lib/festival";
+import { useLaunchCountdown } from "@/components/festival/launch-countdown";
+import { DEMO_EXAM_KEYS, EXAM_DEMOS } from "./exam-demos";
 import { usePreferredExam } from "./use-preferred-exam";
 
-// Shared premium primary button (sapphire, soft sheen). Exported so the header
-// and mobile dock use the exact same look as the hero CTA.
+// These two classes are also used on the other public pages.
 export const PREMIUM_BTN =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-primary-foreground " +
   "transition-all duration-200 hover:gap-3 hover:bg-primary/90 active:scale-[.97]";
@@ -29,311 +30,209 @@ export const GHOST_BTN =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-foreground/20 px-6 " +
   "text-[15px] font-semibold text-foreground transition-colors duration-200 active:scale-[.97] hover:border-foreground hover:bg-foreground/5";
 
-// ─── Live-mock phone: loops the Edurack prep loop (test → analyse → fix) ───
-const SCENES = ["Take a real-format test", "See what the score hides", "Fix what matters"] as const;
-const PALETTE = ["a", "a", "r", "n", "c", "v", "a", "r", "n", "v", "v", "a"];
-const paletteTone: Record<string, string> = {
-  a: "bg-emerald-500 text-white",
-  n: "bg-rose-500 text-white",
-  r: "bg-violet-500 text-white",
-  c: "bg-primary text-primary-foreground ring-4 ring-primary/20",
-  v: "bg-secondary text-muted-foreground",
-};
-
-function MockScene({ demo }: { demo: ExamDemo }) {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => (t < PALETTE.length ? t + 1 : t)), 230);
-    return () => clearInterval(id);
-  }, []);
+function LaunchLink() {
+  const { left, live } = useLaunchCountdown();
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between text-xs font-semibold">
-        <span className="text-foreground">{demo.short} · Mock 07</span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-1 font-mono">
-          <Clock className="h-3.5 w-3.5" /> 02:47:12
-        </span>
-      </div>
-      <div className="rounded-xl border border-border bg-background p-3">
-        <div className="h-2 w-3/4 rounded bg-foreground/15" />
-        <div className="mt-2 h-2 w-1/2 rounded bg-foreground/10" />
-        <div className="mt-3 space-y-1.5">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className={`h-7 rounded-lg border ${i === 1 ? "border-primary bg-primary/10" : "border-border"}`} />
-          ))}
-        </div>
-      </div>
-      <div className="grid grid-cols-6 gap-1.5">
-        {PALETTE.map((s, i) => (
-          <motion.div
-            key={i}
-            animate={{ scale: i < tick ? [0.7, 1] : 1 }}
-            className={`grid h-7 place-items-center rounded-md text-[11px] font-bold ${
-              i < tick ? paletteTone[s] : "bg-secondary text-muted-foreground"
-            }`}
-          >
-            {i + 1}
-          </motion.div>
-        ))}
-      </div>
-    </div>
+    <Link to={NCERT_LAUNCH.landingPath} className="ed-news">
+      <IconBook2 size={16} aria-hidden />
+      NCERT Line by Line
+      {left && !live && <span>Launches {NCERT_LAUNCH.dateLabel}</span>}
+      <IconChevronRight size={14} aria-hidden />
+    </Link>
   );
 }
 
-function AnalysisScene({ demo }: { demo: ExamDemo }) {
-  const rows = demo.report.map((r) => ({ s: r.s, v: r.v, c: toneOf(r.v).bar, t: toneOf(r.v).word }));
-  return (
-    <div className="space-y-4">
-      <div>
-        <div className="font-display text-3xl font-extrabold text-foreground">
-          {demo.score}<span className="text-base font-semibold text-muted-foreground"> / {demo.total}</span>
-        </div>
-        <p className="text-xs text-muted-foreground">The score is only the start</p>
-      </div>
-      {rows.map((r, i) => (
-        <div key={r.s}>
-          <div className="mb-1 flex justify-between text-xs font-semibold">
-            <span>{r.s}</span>
-            <span className="text-muted-foreground">{r.t}</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-secondary">
-            <motion.div
-              className={`h-full rounded-full ${r.c}`}
-              initial={{ width: 0 }}
-              animate={{ width: `${r.v}%` }}
-              transition={{ duration: 0.9, delay: 0.15 * i, ease: [0.22, 1, 0.36, 1] }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function FixScene({ demo }: { demo: ExamDemo }) {
-  const items = demo.focus;
-  return (
-    <div className="space-y-3">
-      <p className="text-xs font-semibold text-muted-foreground">Fix these two first</p>
-      {items.map((t, i) => (
-        <motion.div
-          key={t}
-          initial={{ opacity: 0, x: 16 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.15 * i, duration: 0.45 }}
-          className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-semibold"
-        >
-          <Checks className="h-4 w-4 text-primary" /> {t}
-        </motion.div>
-      ))}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.5 }}
-        className="flex items-center gap-3 rounded-xl bg-primary/10 p-3"
-      >
-        <div className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground">
-          <Users className="h-4 w-4" />
-        </div>
-        <div className="text-xs">
-          <div className="font-bold text-foreground">Mentors who cleared it</div>
-          <div className="text-muted-foreground">Matched to your weak topics</div>
-        </div>
-      </motion.div>
-    </div>
-  );
-}
-
-function PhoneDemo({ exam }: { exam: DemoExam }) {
-  const demo = EXAM_DEMOS[exam];
-  const [i, setI] = useState(0);
-  const reduce = useReducedMotion();
-  useEffect(() => {
-    if (reduce) return;
-    const id = setInterval(() => setI((n) => (n + 1) % SCENES.length), 4600);
-    return () => clearInterval(id);
-  }, [reduce]);
-  const scene = [<MockScene key={`m-${exam}`} demo={demo} />, <AnalysisScene key={`a-${exam}`} demo={demo} />, <FixScene key={`f-${exam}`} demo={demo} />][i];
-
-  return (
-    <div className="w-[260px] rounded-[2.2rem] border border-border bg-card p-3 shadow-sm sm:w-[290px]">
-      <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-secondary" />
-      <div className="h-[330px] overflow-hidden px-1 sm:h-[350px]">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -14 }}
-            transition={{ duration: 0.35 }}
-          >
-            {scene}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-      <div className="mt-2 flex items-center justify-between px-1">
-        <span className="text-[11px] font-bold text-foreground">{SCENES[i]}</span>
-        <div className="flex gap-1">
-          {SCENES.map((_, n) => (
-            <span key={n} className={`h-1.5 rounded-full transition-all ${n === i ? "w-5 bg-primary" : "w-1.5 bg-border"}`} />
-          ))}
-        </div>
-      </div>
-      <p className="mt-1 px-1 text-[10px] text-muted-foreground">Sample data for illustration</p>
-    </div>
-  );
-}
-
-// ─── Toast stack overlay: shows what the platform does right now ───────────
-const TOASTS = [
-  { icon: Checks, title: "Mock submitted", sub: "Score, accuracy and speed are ready" },
-  { icon: ChartBar, title: "Weak topic found", sub: "Physics → Mechanics needs work" },
-  { icon: Users, title: "Mentor match", sub: "Mentors who cleared your exam" },
-  { icon: Video, title: "Free mentor session open", sub: "Book a slot, no sign-in to browse" },
-];
-
-function ToastStack() {
-  const [head, setHead] = useState(0);
-  const reduce = useReducedMotion();
-  useEffect(() => {
-    if (reduce) return;
-    const id = setInterval(() => setHead((h) => (h + 1) % TOASTS.length), 2800);
-    return () => clearInterval(id);
-  }, [reduce]);
-  const visible = [0, 1, 2].map((d) => ({ d, t: TOASTS[(head + d) % TOASTS.length], k: head + d }));
-
-  return (
-    <div className="relative h-[86px] w-[268px] sm:w-[300px]" aria-live="off">
-      <AnimatePresence initial={false}>
-        {visible
-          .slice()
-          .reverse()
-          .map(({ d, t, k }) => (
-            <motion.div
-              key={k}
-              layout
-              initial={{ opacity: 0, y: 40, scale: 0.92 }}
-              animate={{ opacity: 1 - d * 0.28, y: d * -12, scale: 1 - d * 0.05 }}
-              exit={{ opacity: 0, y: 30, scale: 0.96 }}
-              transition={{ type: "spring", stiffness: 320, damping: 30 }}
-              style={{ zIndex: 10 - d, transformOrigin: "bottom center" }}
-              className="absolute inset-x-0 bottom-0 flex items-center gap-3 rounded-2xl border border-border bg-card/95 px-3.5 py-3 shadow-md backdrop-blur"
-            >
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                <t.icon className="h-[18px] w-[18px]" />
-              </div>
-              <div className="min-w-0">
-                <div className="truncate text-[13px] font-bold text-foreground">{t.title}</div>
-                <div className="truncate text-xs text-muted-foreground">{t.sub}</div>
-              </div>
-            </motion.div>
-          ))}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-// ─── Hero ──────────────────────────────────────────────────────────────────
-const rise = (i: number) => ({
-  initial: { opacity: 1, y: 0 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.7, delay: 0.08 * i, ease: [0.22, 1, 0.36, 1] as const },
-});
-
-export function HeroMotion({ ctaRef }: { ctaRef?: React.RefObject<HTMLDivElement | null> }): ReactNode {
-  const root = useRef<HTMLElement>(null);
+function PracticePicker() {
   const [exam, setExam] = usePreferredExam("hero");
-  const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: root, offset: ["start start", "end start"] });
-  const yGlow = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 120]);
-  const yPhone = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : -50]);
-  const yToast = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : -110]);
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button type="button" className="ed-button ed-primary">
+          Start for free <IconArrowRight size={19} aria-hidden />
+        </button>
+      </DialogTrigger>
+      <DialogContent className="w-[min(92vw,430px)] rounded-3xl bg-white p-7 sm:rounded-3xl">
+        <DialogTitle className="text-2xl font-bold tracking-tight">Choose your exam</DialogTitle>
+        <DialogDescription>Try five past questions. No sign-up needed.</DialogDescription>
+        <div className="grid gap-2">
+          {DEMO_EXAM_KEYS.map((key) => {
+            const Icon = key === "neet" ? IconStethoscope : IconAtom;
+            return (
+              <Link
+                key={key}
+                to="/pyq"
+                search={{ exam: key, quick: true }}
+                onClick={() => setExam(key)}
+                className="group flex items-center gap-4 rounded-2xl border border-slate-200 px-4 py-4 hover:border-blue-400 hover:bg-blue-50"
+              >
+                <Icon className="text-blue-600" aria-hidden />
+                <span className="font-bold">{EXAM_DEMOS[key].short}</span>
+                <IconArrowRight
+                  size={18}
+                  className="ml-auto transition-transform group-hover:translate-x-1"
+                  aria-hidden
+                />
+              </Link>
+            );
+          })}
+        </div>
+        <Link
+          to="/pyq"
+          search={{ exam }}
+          className="py-1 text-center text-sm font-bold text-blue-700"
+        >
+          Browse {EXAM_DEMOS[exam].label} chapters
+        </Link>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function StudyArt() {
+  return (
+    <div className="ed-art" aria-hidden>
+      <i className="ed-subject ed-medical" />
+      <i className="ed-subject ed-physics" />
+      <svg className="ed-trail ed-trail-left" viewBox="0 0 210 170" fill="none">
+        <path d="M-5 152C72 139 142 68 110 58C79 48 91 128 199 4" />
+      </svg>
+      <svg className="ed-trail ed-trail-right" viewBox="0 0 210 170" fill="none">
+        <path d="M214 154C137 139 68 68 100 58C131 48 119 128 11 4" />
+      </svg>
+      <i className="ed-glint" />
+      <i className="ed-glint" />
+    </div>
+  );
+}
+
+const clip = "/landing/ncert-line-by-line.mp4";
+
+function Walkthrough({ player }: { player: RefObject<HTMLVideoElement | null> }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const video = player.current;
+    if (!video || !("IntersectionObserver" in window)) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    // Only auto-start once. Resume a viewport pause, never a student's pause.
+    let autoStart = !reduce.matches && !connection?.saveData;
+    let inView = false;
+    const update = () => {
+      if (document.hidden || !inView) {
+        if (!video.paused && !document.fullscreenElement) {
+          autoStart = !reduce.matches && !connection?.saveData;
+          video.pause();
+        }
+      } else if (autoStart) {
+        autoStart = false;
+        void video.play().catch(() => {
+          /* native controls remain available */
+        });
+      }
+    };
+    const stopMotion = () => {
+      if (reduce.matches) {
+        autoStart = false;
+        video.pause();
+      }
+    };
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        inView = entry.intersectionRatio >= 0.35;
+        update();
+      },
+      { threshold: [0, 0.35] },
+    );
+    observer.observe(video);
+    document.addEventListener("visibilitychange", update);
+    reduce.addEventListener("change", stopMotion);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+      reduce.removeEventListener("change", stopMotion);
+    };
+  }, [player]);
 
   return (
-    <section ref={root} className="relative overflow-hidden px-4 pb-16 pt-8 sm:px-6 lg:pb-24 lg:pt-16">
-      <motion.div aria-hidden style={{ y: yGlow }} className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute -left-24 -top-24 h-[26rem] w-[26rem] rounded-full bg-primary/10 blur-3xl" />
-        <div className="absolute -right-20 top-1/3 h-[22rem] w-[22rem] rounded-full bg-[var(--sky-soft)] blur-3xl" />
-      </motion.div>
+    <figure id="demo" className="ed-film">
+      <div className="ed-screen">
+        <video
+          ref={player}
+          width={1280}
+          height={720}
+          playsInline
+          muted
+          controls
+          preload="none"
+          poster="/landing/ncert-preview.webp"
+          src={clip}
+          onError={() => setFailed(true)}
+          aria-label="NCERT Line by Line walkthrough, 46 seconds, silent"
+          aria-describedby="ed-film-description"
+        />
+      </div>
+      <figcaption>
+        <span id="ed-film-description" className="sr-only">
+          Choose a Botany chapter, answer a multiple-choice question about mitochondria, review the
+          solution and see your chapter progress.
+        </span>
+        {failed ? <a href={clip}>Open the MP4 directly</a> : <span>46 sec · Product demo</span>}
+        <Link to={NCERT_LAUNCH.landingPath}>
+          Explore NCERT Line by Line <IconArrowUpRight size={16} aria-hidden />
+        </Link>
+      </figcaption>
+    </figure>
+  );
+}
 
-      <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1.05fr_.95fr]">
-        <div>
-          <motion.p {...rise(0)} className="inline-flex items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-xs font-semibold text-foreground/80">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" /> For NEET · JEE aspirants
-          </motion.p>
-          <motion.h1 {...rise(1)} className="mt-5 font-display text-[2.4rem] leading-[1.06] tracking-tight text-foreground sm:text-6xl">
-            <span className="block font-light">{EXAM_DEMOS[exam].label} practice</span>
-            <span className="block text-balance font-extrabold">Start with 5 questions.</span>
-          </motion.h1>
-          <motion.p {...rise(2)} className="mt-5 max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Try real past papers, check each answer and learn from step-by-step solutions. No login needed for your first five.
-          </motion.p>
+export function HeroMotion({ ctaRef }: { ctaRef: RefObject<HTMLDivElement | null> }) {
+  const player = useRef<HTMLVideoElement>(null);
+  const watch = () => {
+    const video = player.current;
+    if (!video) return;
+    video.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+    video.focus({ preventScroll: true });
+    video.currentTime = 0;
+    void video.play().catch(() => {
+      /* native controls remain available */
+    });
+  };
 
-          <motion.div {...rise(3)} role="group" aria-label="Choose your exam" className="mt-6 flex flex-wrap gap-2">
-            {DEMO_EXAM_KEYS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setExam(k)}
-                aria-pressed={exam === k}
-                className={`min-h-11 min-w-24 rounded-full border px-4 text-sm font-bold transition-colors ${
-                  exam === k ? "border-primary bg-primary text-primary-foreground" : "border-border text-foreground/80 hover:border-foreground"
-                }`}
-              >
-                {EXAM_DEMOS[k].label}
-              </button>
-            ))}
-          </motion.div>
-
-          <motion.div {...rise(4)} ref={ctaRef} className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <Link to="/pyq" search={{ exam, quick: true }} className={`${PREMIUM_BTN} sm:min-w-[240px]`}>
-              <Play className="h-4 w-4" /> Start free {EXAM_DEMOS[exam].label} practice
-            </Link>
-            <Link to="/pyq" search={{ exam }} className={GHOST_BTN}>
-              Choose a chapter <ArrowRight className="h-4 w-4" />
-            </Link>
-          </motion.div>
-          <motion.p {...rise(5)} className="mt-4 text-sm text-muted-foreground">
-            Prefer a timed test?{" "}
-            <Link to="/simulator/live" className="inline-flex min-h-11 items-center font-bold text-primary hover:underline">
-              Try the 20-minute demo
-            </Link>
-          </motion.p>
-
-          <motion.ul {...rise(6)} className="mt-6 grid max-w-xl gap-2.5 text-sm text-foreground/80 sm:grid-cols-3">
-            {[
-              "Previous year questions, chapter and topic wise",
-              "A real CBT interface, built to feel like exam day",
-              "Step-by-step solutions, not just answer keys",
-            ].map((t) => (
-              <li key={t} className="flex items-start gap-2">
-                <Checks className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <span>{t}</span>
-              </li>
-            ))}
-          </motion.ul>
-        </div>
-
-        <div className="relative mx-auto flex flex-col items-center gap-5 lg:min-h-[520px] lg:justify-center">
-          <motion.div
-            initial={{ opacity: 0, y: 40, rotate: 2 }}
-            animate={{ opacity: 1, y: 0, rotate: 0 }}
-            transition={{ duration: 0.9, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            style={{ y: yPhone }}
-          >
-            <PhoneDemo exam={exam} />
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, x: -24 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8, delay: 0.8 }}
-            style={{ y: yToast }}
-            className="lg:absolute lg:-left-10 lg:bottom-6"
-          >
-            <ToastStack />
-          </motion.div>
+  return (
+    <section className="ed-hero" aria-labelledby="ed-heading">
+      <div className="ed-intro">
+        <StudyArt />
+        <LaunchLink />
+        <h1 id="ed-heading" tabIndex={-1}>
+          NEET &amp; JEE prep,
+          <em>
+            all in one{" "}
+            <span>
+              place.
+              <svg viewBox="0 0 190 18" preserveAspectRatio="none" aria-hidden>
+                <path d="M3 15Q78 -4 187 10Q83 5 3 17Z" fill="currentColor" />
+              </svg>
+            </span>
+          </em>
+        </h1>
+        <p>
+          Practise previous year questions, take timed mock tests and learn from mentors who cleared
+          your exam.
+        </p>
+        <div className="ed-actions" ref={ctaRef}>
+          <PracticePicker />
+          <button className="ed-button ed-outline" type="button" onClick={watch}>
+            <IconPlayerPlayFilled size={16} aria-hidden /> Watch demo
+          </button>
         </div>
       </div>
+      <Walkthrough player={player} />
     </section>
   );
 }
