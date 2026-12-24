@@ -62,7 +62,8 @@ export const getDashboardBootstrap = createServerFn({ method: "POST" })
       timed(timings, "bundles", () => listBundlesForStudent(db, new Set(profile?.cuetDomainSubjects ?? []))),
     );
 
-    const [profile, bundles, batches, mentors, soldTests, purchases, sessions, bookings, performance] =
+    // Not named `performance`: that would shadow the global timer used above and crash the handler.
+    const [profile, bundles, batches, mentors, soldTests, purchases, sessions, bookings, batchPerformance] =
       await Promise.allSettled([
         profileP,
         bundlesP,
@@ -86,6 +87,6 @@ export const getDashboardBootstrap = createServerFn({ method: "POST" })
       purchases: settled("purchases", purchases),
       sessions: settled("sessions", sessions),
       bookings: settled("bookings", bookings),
-      performance: settled("performance", performance),
+      performance: settled("performance", batchPerformance),
     };
   });
