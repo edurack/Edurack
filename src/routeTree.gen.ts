@@ -54,6 +54,7 @@ import { Route as BlogSlugRouteImport } from './routes/blog/$slug'
 import { Route as ChallengeCodeRouteImport } from './routes/challenge.$code'
 import { Route as CronBlogPublishRouteImport } from './routes/cron.blog-publish'
 import { Route as CronCheckoutRemindersRouteImport } from './routes/cron.checkout-reminders'
+import { Route as CronContentHealthRouteImport } from './routes/cron.content-health'
 import { Route as CronLifecycleEmailsRouteImport } from './routes/cron.lifecycle-emails'
 import { Route as CronOutreachRouteImport } from './routes/cron.outreach'
 import { Route as CronSessionRemindersRouteImport } from './routes/cron.session-reminders'
@@ -343,6 +344,11 @@ const CronBlogPublishRoute = CronBlogPublishRouteImport.update({
 const CronCheckoutRemindersRoute = CronCheckoutRemindersRouteImport.update({
   id: '/cron/checkout-reminders',
   path: '/cron/checkout-reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CronContentHealthRoute = CronContentHealthRouteImport.update({
+  id: '/cron/content-health',
+  path: '/cron/content-health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CronLifecycleEmailsRoute = CronLifecycleEmailsRouteImport.update({
@@ -735,6 +741,7 @@ export interface FileRoutesByFullPath {
   '/challenge/$code': typeof ChallengeCodeRoute
   '/cron/blog-publish': typeof CronBlogPublishRoute
   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
+  '/cron/content-health': typeof CronContentHealthRoute
   '/cron/lifecycle-emails': typeof CronLifecycleEmailsRoute
   '/cron/outreach': typeof CronOutreachRoute
   '/cron/session-reminders': typeof CronSessionRemindersRoute
@@ -847,6 +854,7 @@ export interface FileRoutesByTo {
   '/challenge/$code': typeof ChallengeCodeRoute
   '/cron/blog-publish': typeof CronBlogPublishRoute
   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
+  '/cron/content-health': typeof CronContentHealthRoute
   '/cron/lifecycle-emails': typeof CronLifecycleEmailsRoute
   '/cron/outreach': typeof CronOutreachRoute
   '/cron/session-reminders': typeof CronSessionRemindersRoute
@@ -960,6 +968,7 @@ export interface FileRoutesById {
   '/challenge/$code': typeof ChallengeCodeRoute
   '/cron/blog-publish': typeof CronBlogPublishRoute
   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
+  '/cron/content-health': typeof CronContentHealthRoute
   '/cron/lifecycle-emails': typeof CronLifecycleEmailsRoute
   '/cron/outreach': typeof CronOutreachRoute
   '/cron/session-reminders': typeof CronSessionRemindersRoute
@@ -1074,6 +1083,7 @@ export interface FileRouteTypes {
     | '/challenge/$code'
     | '/cron/blog-publish'
     | '/cron/checkout-reminders'
+    | '/cron/content-health'
     | '/cron/lifecycle-emails'
     | '/cron/outreach'
     | '/cron/session-reminders'
@@ -1186,6 +1196,7 @@ export interface FileRouteTypes {
     | '/challenge/$code'
     | '/cron/blog-publish'
     | '/cron/checkout-reminders'
+    | '/cron/content-health'
     | '/cron/lifecycle-emails'
     | '/cron/outreach'
     | '/cron/session-reminders'
@@ -1298,6 +1309,7 @@ export interface FileRouteTypes {
     | '/challenge/$code'
     | '/cron/blog-publish'
     | '/cron/checkout-reminders'
+    | '/cron/content-health'
     | '/cron/lifecycle-emails'
     | '/cron/outreach'
     | '/cron/session-reminders'
@@ -1411,6 +1423,7 @@ export interface RootRouteChildren {
   ChallengeCodeRoute: typeof ChallengeCodeRoute
   CronBlogPublishRoute: typeof CronBlogPublishRoute
   CronCheckoutRemindersRoute: typeof CronCheckoutRemindersRoute
+  CronContentHealthRoute: typeof CronContentHealthRoute
   CronLifecycleEmailsRoute: typeof CronLifecycleEmailsRoute
   CronOutreachRoute: typeof CronOutreachRoute
   CronSessionRemindersRoute: typeof CronSessionRemindersRoute
@@ -1793,6 +1806,13 @@ declare module '@tanstack/react-router' {
       path: '/cron/checkout-reminders'
       fullPath: '/cron/checkout-reminders'
       preLoaderRoute: typeof CronCheckoutRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cron/content-health': {
+      id: '/cron/content-health'
+      path: '/cron/content-health'
+      fullPath: '/cron/content-health'
+      preLoaderRoute: typeof CronContentHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cron/lifecycle-emails': {
@@ -2309,6 +2329,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChallengeCodeRoute: ChallengeCodeRoute,
   CronBlogPublishRoute: CronBlogPublishRoute,
   CronCheckoutRemindersRoute: CronCheckoutRemindersRoute,
+  CronContentHealthRoute: CronContentHealthRoute,
   CronLifecycleEmailsRoute: CronLifecycleEmailsRoute,
   CronOutreachRoute: CronOutreachRoute,
   CronSessionRemindersRoute: CronSessionRemindersRoute,

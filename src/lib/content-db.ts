@@ -18,6 +18,9 @@ export async function databaseOptions(): Promise<PoolConfig> {
     throw new Error("Check the Postgres URL and encode special characters in its password.");
   const localTest =
     process.env.NODE_ENV === "test" && url.hostname === "127.0.0.1" && url.pathname === "/edurack_content_test";
+  // A certificate pasted into the path variable would otherwise surface as ENAMETOOLONG and echo into logs.
+  if (/-----BEGIN|\n/.test(process.env.SUPABASE_CA_CERT ?? ""))
+    throw new Error("SUPABASE_CA_CERT must be a file path. Put certificate text in SUPABASE_CA_PEM.");
   const ca =
     process.env.SUPABASE_CA_PEM?.replace(/\\n/g, "\n").trim() ||
     (process.env.SUPABASE_CA_CERT
