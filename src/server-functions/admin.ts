@@ -1393,7 +1393,7 @@ export const getAdminAnalytics = createServerFn({ method: "POST" })
         .sort({ purchasedAt: -1 }).limit(5).toArray(),
       db.collection("testAttempts").estimatedDocumentCount(),
       db.collection("landingDemoAttempts").estimatedDocumentCount(),
-      db.collection("simulatorLiveAttempts").estimatedDocumentCount(),
+      import("@/lib/learning-db").then((m) => m.countSimulatorAttempts()),
     ]);
     const items = (type: string) => recent
       .filter(p => p.itemType === type && /^[a-f0-9]{24}$/i.test(String(p.itemId)))

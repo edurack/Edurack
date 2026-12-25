@@ -67,10 +67,7 @@ export const submitSimulatorLiveAttempt = createServerFn({ method: "POST" })
     }) => data,
   )
   .handler(async ({ data }) => {
-    const db = await getDb();
-    await db.collection("simulatorLiveAttempts").insertOne({
-      ...data,
-      createdAt: new Date(),
-    });
+    const { saveSimulatorAttempt } = await import("@/lib/learning-db");
+    await saveSimulatorAttempt(data);
     return { ok: true };
   });
