@@ -308,7 +308,6 @@ export const listAllPromoterTicketsAdmin = createServerFn({ method: "POST" })
       .collection("promoterSupportTickets")
       .find({})
       .sort({ createdAt: -1 })
-      .limit(200)
       .toArray();
 
     const { ObjectId } = await import("mongodb");

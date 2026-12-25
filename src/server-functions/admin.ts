@@ -82,10 +82,8 @@ export const listStudents = createServerFn({ method: "POST" })
       .collection("profiles")
       .find({}, { projection: { uid: 1, fullName: 1, email: 1, track: 1, targetExam: 1, createdAt: 1 } })
       .sort({ createdAt: -1 })
-      .limit(200)
       .toArray();
-    // Count devices only for the 200 students we return (was: group over the
-    // entire sessions collection on every open).
+    // Count devices only for the students we return.
     const deviceCounts = students.length
       ? await db
           .collection("sessions")
@@ -1287,7 +1285,6 @@ export const listAllMentorTickets = createServerFn({ method: "POST" })
       .collection("mentorSupportTickets")
       .find({})
       .sort({ createdAt: -1 })
-      .limit(200)
       .toArray();
 
     const mentorIds = [...new Set(rows.map((r) => r.mentorId as string))];

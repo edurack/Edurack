@@ -785,6 +785,7 @@ function PurchaseDetailDrawer({ purchase, onClose }: { purchase: PurchaseLedgerR
 
 // ─── Module: Student Directory (with 360° profile drawer) ──────────────────
 type StudentRow = {
+  createdAt: string | null;
   uid: string;
   fullName: string;
   email: string | null;
@@ -1246,6 +1247,11 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
   const [page, setPage] = useState(0);
   const [exam, setExam] = useState("");
   const [openUid, setOpenUid] = useState<string | null>(null);
+  const [track, setTrack] = useState("");
+  const [joined, setJoined] = useState("");
+  const [devices, setDevices] = useState("");
+  const [sort, setSort] = useState("new");
+  const clearFilters = () => { setPage(0); setQuery(""); setExam(""); setTrack(""); setJoined(""); setDevices(""); };
 
   async function load() {
     setStatus("loading");
@@ -1267,9 +1273,17 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
   const filtered = useMemo(() => {
     if (!students) return [];
     const q = query.trim().toLowerCase();
-    return students.filter(s => (!exam || s.targetExam === exam) &&
+    const since = joined ? Date.now() - Number(joined) * 86_400_000 : 0;
+    const list = students.filter(s => (!exam || s.targetExam === exam) && (!track || s.track === track) &&
+      (!since || (!!s.createdAt && Date.parse(s.createdAt) >= since)) &&
+      (!devices || (devices === "none" ? s.deviceCount === 0 : devices === "one" ? s.deviceCount === 1 : s.deviceCount > 1)) &&
       (!q || [s.fullName, s.uid, s.email, s.track, s.targetExam].join(" ").toLowerCase().includes(q)));
-  }, [students, query, exam]);
+    if (sort === "name") return list.sort((a, b) => a.fullName.localeCompare(b.fullName));
+    if (sort === "devices") return list.sort((a, b) => b.deviceCount - a.deviceCount);
+    return list.sort((a, b) => (sort === "old" ? 1 : -1) * (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+  }, [students, query, exam, track, joined, devices, sort]);
+
+  const tracks = [...new Set(students?.map(s => s.track).filter(Boolean))].sort();
 
   const exams = [...new Set(students?.map(s => s.targetExam).filter(Boolean))].sort();
   const pageSize = 25;
@@ -1279,7 +1293,7 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
       <ModuleHeader title="Students" subtitle="Open a profile to review practice, purchases, tickets and devices." />
 
       <div className="clay p-5 sm:p-6">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative w-full sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/30" />
             <input
@@ -1294,6 +1308,17 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
             <option value="">All exams</option>
             {exams.map(e => <option key={e} value={e}>{e}</option>)}
           </select>
+          {([
+            ["Filter by track", track, setTrack, [["", "All tracks"], ...tracks.map((t) => [t, t])]],
+            ["Filter by join date", joined, setJoined, [["", "Joined any time"], ["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"]]],
+            ["Filter by devices", devices, setDevices, [["", "Any devices"], ["none", "No device"], ["one", "1 device"], ["many", "2 or more"]]],
+            ["Sort students", sort, setSort, [["new", "Newest first"], ["old", "Oldest first"], ["name", "Name A–Z"], ["devices", "Most devices"]]],
+          ] as [string, string, (v: string) => void, string[][]][]).map(([label, value, set, options]) => (
+            <select key={label} aria-label={label} className="clay-inset min-h-11 px-3 text-sm" value={value}
+              onChange={(e) => { setPage(0); set(e.target.value); }}>
+              {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+            </select>
+          ))}
           {students && (
             <span className="shrink-0 text-xs text-foreground/50">
               {filtered.length} of {students.length} students
@@ -1314,7 +1339,7 @@ function StudentsModule({ adminUser }: { adminUser: { getIdToken: () => Promise<
         ) : filtered.length === 0 ? (
           <div className="text-center">
             <EmptyState message="No students match your search." />
-            <button className="admin-control" onClick={()=>{setPage(0);setQuery("");setExam("")}}>Clear search and filters</button>
+            <button className="admin-control" onClick={clearFilters}>Clear search and filters</button>
           </div>
         ) : (
           <>

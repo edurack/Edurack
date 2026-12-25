@@ -65,19 +65,19 @@
   --card-foreground: var(--foreground);
   --popover: #fff;
   --popover-foreground: var(--foreground);
-  --primary: #204fe5;
+  --primary: #1848c0;
   --primary-foreground: #fff;
   --secondary: #f0f5ff;
   --secondary-foreground: #192b52;
   --muted: #f4f7fc;
-  --muted-foreground: #55617a;
+  --muted-foreground: #3f4b66;
   --accent: #e9f0ff;
   --accent-foreground: #153a9e;
   --destructive: #bc293c;
   --destructive-foreground: white;
-  --border: #e1e7f1;
+  --border: #c9d4e8;
   --input: #ccd7e8;
-  --ring: #366bfb;
+  --ring: #1848c0;
 
   --sky-soft: oklch(0.93 0.035 235);
   --sky-deep: #204fcf;
@@ -798,3 +798,7 @@ html[data-festival="diwali"] button.bg-primary:hover {
   .dw-bulb, .dw-gold-text, .dw-flame, .dw-flame-halo, .dw-kicker-dot, .dw-tape-track,
   .dw-btn-gold::after, .dw-overlay, .dw-popup { animation: none !important; }
 }
+
+/* Readability: very faded text utilities fall back to the muted text colour. */
+.text-foreground\/30, .text-foreground\/40, .text-foreground\/50, .text-foreground\/60,
+.placeholder\:text-foreground\/40::placeholder { color: var(--muted-foreground); }
