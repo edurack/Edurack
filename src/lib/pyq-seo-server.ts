@@ -12,18 +12,17 @@ import type { PyqQuestion } from "@/lib/pyq-types";
 export const SHEET_SIZE = 20;
 const QOTD_EXAM = "neet" as const;
 
-/** Today's NEET question. Shares the dailyPyq collection with the dashboard, so both always show the same one. */
+/** Today's NEET question. Shares the daily_pyq table with the dashboard, so both always show the same one. */
 export async function neetDailyQuestionId(db: Db, day: string): Promise<string | null> {
   const key = `${QOTD_EXAM}|${day}`;
-  const col = db.collection("dailyPyq");
-  const hit = await col.findOne({ key });
-  if (hit) return hit.questionId as string;
+  const { dailyQuestion, saveDailyQuestion } = await import("@/lib/learning-db");
+  const hit = await dailyQuestion(key);
+  if (hit) return hit;
 
   const pool = await db.collection("questions").find(await pyqMatch(db, QOTD_EXAM), { projection: { _id: 1 } }).sort({ _id: 1 }).limit(5000).toArray();
   if (pool.length === 0) return null;
   const id = String(pool[pickDailyIndex(key, pool.length)]._id);
-  await col.updateOne({ key }, { $setOnInsert: { key, day, exam: QOTD_EXAM, questionId: id, createdAt: new Date() } }, { upsert: true });
-  return ((await col.findOne({ key }))?.questionId as string | undefined) ?? id;
+  return saveDailyQuestion(key, day, QOTD_EXAM, id);
 }
 
 export type QotdPayload = {
@@ -43,7 +42,8 @@ export async function loadQotd(db: Db, day: string, previousDays: string[]): Pro
   if (!doc || doc.isPYQ !== true || !eligible.includes(String(doc.bundleId))) return null;
   const page = await buildPublicPage(db, doc);
 
-  const rows = await db.collection("dailyPyq").find({ key: { $in: previousDays.map((d) => `${QOTD_EXAM}|${d}`) } }).toArray();
+  const { dailyQuestions } = await import("@/lib/learning-db");
+  const rows = await dailyQuestions(previousDays.map((d) => `${QOTD_EXAM}|${d}`));
   const earlier: QotdPayload["earlier"] = [];
   for (const d of previousDays) {
     const r = rows.find((x) => x.key === `${QOTD_EXAM}|${d}`);

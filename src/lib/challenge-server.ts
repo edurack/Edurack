@@ -6,6 +6,7 @@
 //                                        (see countDrillsToday), because a friend joining must never be blocked by it.
 import { randomInt } from "node:crypto";
 import type { Db } from "@/lib/pyq-server";
+import { countChallengesBy, findChallenge, insertChallenge } from "@/lib/learning-db";
 import {
   CHALLENGES_PER_DAY,
   CHALLENGE_MAX_PARTICIPANTS,
@@ -27,8 +28,6 @@ async function ensureIndexes(db: Db) {
   if (indexed) return;
   indexed = true;
   try {
-    await db.collection("challenges").createIndex({ code: 1 }, { unique: true });
-    await db.collection("challenges").createIndex({ creatorUid: 1, createdAt: -1 });
     await db.collection("pyqDrills").createIndex({ challengeCode: 1 }, { sparse: true });
   } catch (err) {
     console.error("[challenge] couldn't create indexes:", err);
@@ -47,14 +46,14 @@ export async function createChallenge(db: Db, uid: string, drillId: string, now 
   if (!drill.submittedAt) throw new Error("Finish the Quick Mock first, then challenge a friend.");
   if (typeof drill.challengeCode === "string" && drill.challengeCode) return { code: drill.challengeCode };
 
-  const today = await db.collection("challenges").countDocuments({ creatorUid: uid, createdAt: { $gte: new Date(now.getTime() - DAY) } });
+  const today = await countChallengesBy(uid, new Date(now.getTime() - DAY));
   if (today >= CHALLENGES_PER_DAY) throw new Error("You have made a lot of challenges today. Try again tomorrow.");
 
   const profile = await db.collection("profiles").findOne({ uid }, { projection: { fullName: 1 } });
   for (let i = 0; i < 8; i++) {
     const code = newCode();
     try {
-      await db.collection("challenges").insertOne({
+      await insertChallenge({
         code,
         creatorUid: uid,
         creatorName: displayFirstName(profile?.fullName),
@@ -68,7 +67,7 @@ export async function createChallenge(db: Db, uid: string, drillId: string, now 
       await db.collection("pyqDrills").updateOne({ _id: drill._id }, { $set: { challengeCode: code } });
       return { code };
     } catch (err) {
-      if ((err as { code?: number }).code === 11000) continue; // code taken: draw another
+      if ((err as { code?: string }).code === "23505") continue; // code taken: draw another
       throw err;
     }
   }
@@ -79,7 +78,7 @@ export async function createChallenge(db: Db, uid: string, drillId: string, now 
 export async function getChallengeView(db: Db, rawCode: string, viewerUid: string | null, now = new Date()): Promise<ChallengeView | null> {
   const code = normalizeChallengeCode(rawCode);
   if (!isValidChallengeCode(code)) return null;
-  const ch = await db.collection("challenges").findOne({ code });
+  const ch = await findChallenge(code);
   if (!ch) return null;
   const drills = await db.collection("pyqDrills").find({ challengeCode: code }, { projection: { uid: 1, submittedAt: 1, result: 1 } }).toArray();
   const uids = [...new Set(drills.map((d) => String(d.uid)))];
@@ -130,7 +129,7 @@ export async function joinChallenge(db: Db, uid: string, rawCode: string, now = 
   const code = normalizeChallengeCode(rawCode);
   if (!isValidChallengeCode(code)) throw new Error("That challenge link isn't valid.");
   await ensureIndexes(db);
-  const ch = await db.collection("challenges").findOne({ code });
+  const ch = await findChallenge(code);
   if (!ch) throw new Error("This challenge doesn't exist.");
   if ((ch.expiresAt as Date).getTime() < now.getTime()) throw new Error("This challenge has expired.");
 

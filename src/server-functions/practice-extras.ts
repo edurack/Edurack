@@ -78,7 +78,6 @@ async function ensureExtrasIndexes(db: Db) {
   if (indexesEnsured) return;
   indexesEnsured = true;
   try {
-    await db.collection("dailyPyq").createIndex({ key: 1 }, { unique: true });
     await db.collection("practiceStreaks").createIndex({ uid: 1 }, { unique: true });
     await db.collection("practiceProgress").createIndex({ uid: 1, nextReviewAt: 1 });
     await db.collection("pyqDrills").createIndex({ uid: 1, startedAt: -1 });
@@ -90,16 +89,15 @@ async function ensureExtrasIndexes(db: Db) {
 // ─── Today's question: one per exam per IST day, the same for everyone ─────
 async function dailyQuestionId(db: Db, exam: ExamKey | null, day: string): Promise<string | null> {
   const key = `${exam ?? "all"}|${day}`;
-  const col = db.collection("dailyPyq");
-  const hit = await col.findOne({ key });
-  if (hit) return hit.questionId as string;
+  const { dailyQuestion, saveDailyQuestion } = await import("@/lib/learning-db");
+  const hit = await dailyQuestion(key);
+  if (hit) return hit;
 
   const pool = await db.collection("questions").find(await pyqMatch(db, exam), { projection: { _id: 1 } }).sort({ _id: 1 }).limit(5000).toArray();
   if (pool.length === 0) return null;
   const id = String(pool[pickDailyIndex(key, pool.length)]._id);
   // Two students opening the app at once must still see the same question.
-  await col.updateOne({ key }, { $setOnInsert: { key, day, exam, questionId: id, createdAt: new Date() } }, { upsert: true });
-  return ((await col.findOne({ key }))?.questionId as string | undefined) ?? id;
+  return saveDailyQuestion(key, day, exam, id);
 }
 
 /** The weakest chapter of the student's latest test that has PYQs to practise. */

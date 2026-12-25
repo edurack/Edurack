@@ -70,7 +70,7 @@ export async function buildGrowthOps(days: number, now: Date = new Date()): Prom
     db.collection("proGrants").countDocuments({ createdAt: inWindow, source: "gift", via: { $ne: "referral" } }),
     db.collection("proGrants").countDocuments({ createdAt: inWindow, via: "referral" }),
     db.collection("proGrants").distinct("uid", { startsAt: { $lte: now }, endsAt: { $gt: now } }),
-    db.collection("challenges").countDocuments({ createdAt: inWindow }),
+    import("@/lib/learning-db").then((m) => m.countChallengesSince(since)),
     db.collection("pyqDrills").countDocuments({ startedAt: inWindow, challengeCode: { $exists: true } }),
     db.collection("pyqDrills").countDocuments({ submittedAt: inWindow, challengeCode: { $exists: true } }),
     db.collection("pyqDrills").countDocuments({ submittedAt: inWindow }),
