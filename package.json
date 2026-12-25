@@ -10,18 +10,7 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format": "prettier --write .",
-    "learning:slice1": "node --import tsx scripts/learning-slice1.ts",
-    "learning:slice2": "node --import tsx scripts/learning-slice2.ts",
-    "learning:slice3": "node --import tsx scripts/learning-slice3.ts",
-    "analytics:copy": "node --import tsx scripts/analytics-copy.ts",
-    "learning:check": "node --import tsx scripts/learning-check.ts",
-    "learning:test": "node --import tsx --test tests/learning.integration.ts",
-    "content:check": "node --import tsx scripts/content-migrate.ts check",
-    "content:status": "node --import tsx scripts/content-migrate.ts status",
-    "content:cutover": "node --import tsx scripts/content-migrate.ts cutover",
-    "content:test": "node --import tsx --import ./tests/content-fakes.mjs --test tests/content-postgres.integration.ts",
-    "transfer:inventory": "node --import tsx scripts/content-migrate.ts inventory"
+    "format": "prettier --write ."
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",
