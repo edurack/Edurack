@@ -23,14 +23,10 @@ export async function loadNeetSyllabus(db: Db): Promise<Syllabus> {
   const hit = syllabusCache.get("neet");
   if (hit) return hit;
   const seed = SYLLABUS_SEEDS.neet;
-  const col = db.collection<{ _id: string; version: number; syllabus: Syllabus }>("syllabus");
-  let doc = await col.findOne({ _id: seed.key });
-  if (!doc || (doc.version ?? 0) < seed.version) {
-    doc = { _id: seed.key, version: seed.version, syllabus: seed.syllabus };
-    await col.replaceOne({ _id: seed.key }, doc, { upsert: true });
-  }
-  syllabusCache.set("neet", doc.syllabus);
-  return doc.syllabus;
+  const { storedSyllabus } = await import("@/lib/learning-db");
+  const syllabus = await storedSyllabus(seed);
+  syllabusCache.set("neet", syllabus);
+  return syllabus;
 }
 
 /** The chapter (canonical spelling) + its canonical topic list, or null if the syllabus doesn't have it. */

@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "learning:slice1": "node --import tsx scripts/learning-slice1.ts",
     "learning:slice2": "node --import tsx scripts/learning-slice2.ts",
+    "learning:slice3": "node --import tsx scripts/learning-slice3.ts",
     "learning:check": "node --import tsx scripts/learning-check.ts",
     "learning:test": "node --import tsx --test tests/learning.integration.ts",
     "content:check": "node --import tsx scripts/content-migrate.ts check",

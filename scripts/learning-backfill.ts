@@ -42,3 +42,17 @@ export async function backfillByKey(client: Client, from: "dailyPyq" | "challeng
   }).length;
   return { table: t.table, mongo: rows.length, added, matched, supabase: stored.size };
 }
+
+// Inserted one by one so the JSON text, and with it the key order, is stored as it is.
+export async function backfillSyllabus(client: Client, docs: Record<string, any>[]) {
+  let added = 0, matched = 0;
+  for (const { _id, version, syllabus, ...rest } of docs) {
+    added += (await client.query(
+      `insert into edurack_learning.syllabus (id, syllabus, version, extra) values ($1,$2,$3,$4) on conflict (id) do nothing`,
+      [String(_id), JSON.stringify(syllabus), version ?? null, JSON.stringify(rest)])).rowCount as number;
+    const back = (await client.query("select syllabus, version from edurack_learning.syllabus where id = $1", [String(_id)])).rows[0];
+    if (back && back.version === (version ?? null) && JSON.stringify(back.syllabus) === JSON.stringify(syllabus)) matched++;
+  }
+  const supabase = (await client.query("select count(*)::int as n from edurack_learning.syllabus")).rows[0].n as number;
+  return { table: "syllabus", mongo: docs.length, added, matched, supabase };
+}

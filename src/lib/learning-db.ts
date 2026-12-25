@@ -65,3 +65,21 @@ async function count(where: string, args: unknown[]): Promise<number> {
 }
 export const countChallengesBy = (uid: string, since: Date) => count("creator_uid = $1 and created_at >= $2", [uid, since]);
 export const countChallengesSince = (since: Date) => count("created_at >= $1", [since]);
+
+// A higher seed version replaces the stored copy; otherwise the stored copy (and any manual edits) is kept.
+export async function storedSyllabus<T>(seed: { key: string; version: number; syllabus: T }): Promise<T> {
+  const db = await contentDb();
+  const read = async () =>
+    (await db.query("select version, syllabus from edurack_learning.syllabus where id = $1", [seed.key])).rows[0];
+  let row = await read();
+  if (!row || (row.version ?? 0) < seed.version) {
+    await db.query(
+      `insert into edurack_learning.syllabus (id, syllabus, version) values ($1,$2,$3)
+       on conflict (id) do update set syllabus = excluded.syllabus, version = excluded.version
+       where coalesce(edurack_learning.syllabus.version, 0) < excluded.version`,
+      [seed.key, JSON.stringify(seed.syllabus), seed.version],
+    );
+    row = await read();
+  }
+  return row.syllabus;
+}

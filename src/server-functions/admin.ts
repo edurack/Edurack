@@ -952,14 +952,10 @@ async function loadSyllabus(db: Awaited<ReturnType<typeof getDb>>, exam: Syllabu
   const hit = syllabusCache.get(exam);
   if (hit) return hit;
   const seed = SYLLABUS_SEEDS[exam];
-  const col = db.collection<{ _id: string; version: number; syllabus: Syllabus }>("syllabus");
-  let doc = await col.findOne({ _id: seed.key });
-  if (!doc || (doc.version ?? 0) < seed.version) {
-    doc = { _id: seed.key, version: seed.version, syllabus: seed.syllabus };
-    await col.replaceOne({ _id: seed.key }, doc, { upsert: true });
-  }
-  syllabusCache.set(exam, doc.syllabus);
-  return doc.syllabus;
+  const { storedSyllabus } = await import("@/lib/learning-db");
+  const syllabus = await storedSyllabus(seed);
+  syllabusCache.set(exam, syllabus);
+  return syllabus;
 }
 
 /** The exam a bundle belongs to — old bundles have no `exam` field and count as NEET, like the rest of the app. */
