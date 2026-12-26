@@ -345,13 +345,13 @@ export function sessionBookingConfirmationEmailHtml(params: {
     </p>
     ${
       params.meetingLink
-        ? `<p style="margin: 0 0 8px 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
-             Your private Edurack 1:1 video room is ready and will unlock 15 minutes before the session from "My Sessions" on your dashboard.
-           </p>
-           ${emailButton(params.meetingLink, "Open session link")}`
+        ? `${emailButton(params.meetingLink, "Join on Edurack")}
+    <p style="margin: 12px 0 0 0; font-family: ${FONT_STACK}; font-size: 13px; line-height: 20px; color: ${BRAND.muted};">
+      The room opens 15 minutes before your session. Sign in with the account you booked with.
+    </p>`
         : `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
-             You'll get the meeting link before it starts — check "My Sessions" on your dashboard.
-           </p>`
+      You'll get the meeting link before it starts — check "My Sessions" on your dashboard.
+    </p>`
     }
   `;
   return emailLayout({ previewText: `Confirmed: ${params.title} with ${params.mentorName}`, bodyHtml: body });
@@ -377,12 +377,10 @@ export function sessionBookingNotificationEmailHtml(params: {
     </p>
     ${
       params.meetingLink
-        ? `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
-             An encrypted Edurack 1:1 video room has been created automatically for this session — join directly from your Sessions tab 15 minutes before start.
-           </p>`
+        ? emailButton(params.meetingLink, "Open the video room")
         : `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
-             Add a meeting link from your Sessions tab before it starts.
-           </p>`
+      Add a meeting link from your Sessions tab before it starts.
+    </p>`
     }
   `;
   return emailLayout({ previewText: `New booking: ${params.studentName} — ${params.title}`, bodyHtml: body });

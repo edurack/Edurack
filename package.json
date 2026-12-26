@@ -78,6 +78,7 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "posthog-js": "^1.438.17",
+    "qrcode-generator": "^2.0.4",
     "razorpay": "^2.9.6",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { IconLoader2 as Loader2, IconPlus as Plus, IconTrash as Trash2, IconCalendarTime as CalendarTime, IconUsers as Users, IconLink as LinkIcon, IconClock as Clock, IconVideo as Video, IconShieldCheck as ShieldCheck } from "@tabler/icons-react";
+import { IconLoader2 as Loader2, IconPlus as Plus, IconTrash as Trash2, IconCalendarTime as CalendarTime, IconUsers as Users, IconLink as LinkIcon, IconClock as Clock } from "@tabler/icons-react";
 import { listMyOfferings, setOfferingActive, deleteOffering, listMyBookings, setMeetingLinkForSession, provisionEdurackRoomForSession } from "@/server-functions/mentor-sessions";
-import { extractCallRoomCode } from "@/lib/video-room-core";
+import { edurackCallPath } from "@/lib/call-link";
 import { UNLIMITED_CAPACITY, isUnlimitedOffering, describeSchedule, type MentorSessionOffering, type MentorSessionBooking } from "@/lib/session-types";
 import { SessionCalendar } from "@/components/session-calendar";
 import { expandOfferingToSlots } from "@/lib/session-slots";
@@ -301,16 +300,16 @@ export function MentorSessionsModule({ mentorToken }: { mentorToken: string }) {
                   now={now}
                   featured={idx === 0}
                   busy={busy}
+                  onEdurackRoom={(regenerate) =>
+                    run(`link-${i.key}`, async () => {
+                      await provisionEdurackRoomForSession({ data: { token: mentorToken, offeringId: i.offeringId, sessionDate: i.date, startTime: i.time, regenerate } });
+                      return regenerate ? "New Edurack link created. The old one no longer works." : "Edurack video room ready. Your student sees it in My Sessions.";
+                    })
+                  }
                   onSetLink={(link) =>
                     run(`link-${i.key}`, async () => {
                       await setMeetingLinkForSession({ data: { token: mentorToken, offeringId: i.offeringId, sessionDate: i.date, startTime: i.time, meetingLink: link } });
                       return "Meeting link saved. Students can see it in My Sessions.";
-                    })
-                  }
-                  onProvisionEdurackRoom={() =>
-                    run(`room-${i.key}`, async () => {
-                      await provisionEdurackRoomForSession({ data: { token: mentorToken, offeringId: i.offeringId, sessionDate: i.date, startTime: i.time } });
-                      return "Encrypted Edurack 1:1 video room created. Both you and your student can join 15 min before start.";
                     })
                   }
                   onCancel={() => setCancelling(i)}
@@ -427,7 +426,7 @@ function RosterCard({
   featured = false,
   busy,
   onSetLink,
-  onProvisionEdurackRoom,
+  onEdurackRoom,
   onCancel,
   onComplete,
   onNoShow,
@@ -437,7 +436,8 @@ function RosterCard({
   featured?: boolean;
   busy: string | null;
   onSetLink: (link: string) => void;
-  onProvisionEdurackRoom?: () => void;
+  /** Absent on past sessions. */
+  onEdurackRoom?: (regenerate: boolean) => void;
   onCancel: () => void;
   onComplete: () => void;
   onNoShow: (b: MentorSessionBooking, noShow: boolean) => void;
@@ -458,6 +458,8 @@ function RosterCard({
   const pending = inst.active.some((b) => b.status === "upcoming");
   const linkUrgent = !inst.link && !ended && !allCancelled && msUntil < 48 * 3_600_000;
   const rows = showAll ? inst.bookings : inst.bookings.slice(0, 4);
+  const callPath = edurackCallPath(inst.link);
+  const canUseEdurack = !!onEdurackRoom && inst.capacity === 1 && inst.active.filter((b) => b.status === "upcoming").length === 1;
   const paidCount = inst.active.filter((b) => b.paymentStatus === "paid").length;
 
   function saveLink() {
@@ -526,74 +528,58 @@ function RosterCard({
               </div>
               {linkError && <p className="mt-1.5 text-[11px] font-medium text-rose-700">{linkError}</p>}
             </div>
+          ) : callPath ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+              <a href={callPath} target="_blank" rel="noreferrer" className="clay-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-semibold">
+                Join Edurack Call
+              </a>
+              <span className="min-w-0 flex-1 font-semibold text-foreground/55">Edurack Video · Encrypted</span>
+              {canUseEdurack && (
+                <button
+                  onClick={() => confirm("Create a new link? The current one stops working.") && onEdurackRoom?.(true)}
+                  disabled={busy === `link-${inst.key}`}
+                  className="font-semibold text-foreground/55 hover:text-foreground"
+                >
+                  Reset link
+                </button>
+              )}
+              <button onClick={() => { setDraft(""); setEditingLink(true); }} className="font-semibold text-foreground/55 hover:text-foreground">
+                Use external link instead
+              </button>
+            </div>
           ) : inst.link ? (
-            (() => {
-              const roomCode = extractCallRoomCode(inst.link);
-              return roomCode ? (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-                  <Link
-                    to="/call/$roomCode"
-                    params={{ roomCode }}
-                    className="clay-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold"
-                  >
-                    <Video className="h-3.5 w-3.5" />
-                    Join Edurack 1:1 Call
-                  </Link>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
-                    <ShieldCheck className="h-3 w-3" />
-                    Encrypted · Cloudflare TURN
-                  </span>
-                  <button
-                    onClick={() => { setDraft(inst.link ?? ""); setEditingLink(true); }}
-                    className="ml-auto font-semibold text-foreground/55 hover:text-foreground"
-                  >
-                    Use external link
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                  <a href={inst.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-[var(--sky-deep)] hover:underline">
-                    <LinkIcon className="h-3.5 w-3.5" />
-                    Open meeting
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                  <span className="min-w-0 flex-1 truncate text-foreground/45">{inst.link}</span>
-                  {!isGroup && !unlimited && onProvisionEdurackRoom && (
-                    <button
-                      onClick={onProvisionEdurackRoom}
-                      disabled={busy === `room-${inst.key}`}
-                      className="font-semibold text-primary hover:underline disabled:opacity-50"
-                    >
-                      Switch to Edurack Video
-                    </button>
-                  )}
-                  <button onClick={() => { setDraft(inst.link ?? ""); setEditingLink(true); }} className="font-semibold text-foreground/55 hover:text-foreground">
-                    Change
-                  </button>
-                </div>
-              );
-            })()
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+              <a href={inst.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-[var(--sky-deep)] hover:underline">
+                <LinkIcon className="h-3.5 w-3.5" />
+                Open meeting
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <span className="min-w-0 flex-1 truncate text-foreground/45">{inst.link}</span>
+              {canUseEdurack && (
+                <button onClick={() => onEdurackRoom?.(false)} disabled={busy === `link-${inst.key}`} className="font-semibold text-foreground/55 hover:text-foreground">
+                  Use Edurack video
+                </button>
+              )}
+              <button onClick={() => { setDraft(inst.link ?? ""); setEditingLink(true); }} className="font-semibold text-foreground/55 hover:text-foreground">
+                Change
+              </button>
+            </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground/70">
                 {linkUrgent && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
                 {linkUrgent ? "No meeting link yet — students can't join without one." : "No meeting link yet."}
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {!isGroup && !unlimited && onProvisionEdurackRoom && (
-                  <button
-                    onClick={onProvisionEdurackRoom}
-                    disabled={busy === `room-${inst.key}`}
-                    className="clay-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold disabled:opacity-60"
-                  >
-                    <Video className="h-3.5 w-3.5" />
-                    Create Edurack Room
+              <span className="flex flex-wrap gap-2">
+                {canUseEdurack && (
+                  <button onClick={() => onEdurackRoom?.(false)} disabled={busy === `link-${inst.key}`} className="clay-btn rounded-full px-3.5 py-1.5 text-xs font-semibold disabled:opacity-60">
+                    Create Edurack room
                   </button>
                 )}
-                <button onClick={() => setEditingLink(true)} className="clay-btn-ghost rounded-full px-3.5 py-1.5 text-xs font-semibold">
-                  {!isGroup && !unlimited && onProvisionEdurackRoom ? "Paste external link" : "Add meeting link"}
+                <button onClick={() => setEditingLink(true)} className={`${canUseEdurack ? "clay-btn-ghost" : "clay-btn"} rounded-full px-3.5 py-1.5 text-xs font-semibold`}>
+                  Add meeting link
                 </button>
-              </div>
+              </span>
             </div>
           )}
         </div>
@@ -942,20 +928,12 @@ function MentorCalendarTab({
                 </div>
               ) : (
                 <div className="mt-2 flex items-center gap-3">
-                  {existingLink && (() => {
-                    const roomCode = extractCallRoomCode(existingLink);
-                    return roomCode ? (
-                      <Link to="/call/$roomCode" params={{ roomCode }} className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline">
-                        <Video className="h-3.5 w-3.5" />
-                        Join Edurack 1:1
-                      </Link>
-                    ) : (
-                      <a href={existingLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sky-deep)] hover:underline">
-                        <LinkIcon className="h-3.5 w-3.5" />
-                        Join link
-                      </a>
-                    );
-                  })()}
+                  {existingLink && (
+                    <a href={existingLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sky-deep)] hover:underline">
+                      <LinkIcon className="h-3.5 w-3.5" />
+                      Join link
+                    </a>
+                  )}
                   <button
                     onClick={() => {
                       setDraft(existingLink ?? "");

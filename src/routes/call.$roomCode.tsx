@@ -1,248 +1,185 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { IconLoader2 as Loader2 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth-context";
 import { noindexHead } from "@/lib/seo";
-import { getCallRoomPreview, joinCallRoom } from "@/server-functions/video-call";
-import { GreenRoom, type RoomPreview } from "@/components/video/green-room";
+import { completeCallSession, getCallRoomInfo, joinCallRoom, type CallAccess } from "@/server-functions/video-call";
+import { GreenRoom, type LobbyChoice, type LobbyInfo } from "@/components/video/green-room";
 import { CallRoom } from "@/components/video/call-room";
-import type { CallRole, IceServerConfig } from "@/lib/video-room-core";
+import type { EndReason, JoinedRoom } from "@/components/video/use-call";
 
 export const Route = createFileRoute("/call/$roomCode")({
-  head: () => noindexHead("1:1 Mentorship Video Call"),
-  validateSearch: (search: Record<string, unknown>): { testToken?: string } => ({
-    testToken: typeof search.testToken === "string" && search.testToken ? search.testToken : undefined,
+  // Camera, WebRTC and local tokens exist only in the browser.
+  ssr: false,
+  validateSearch: (s: Record<string, unknown>): { testToken?: string; muted?: number } => ({
+    testToken: typeof s.testToken === "string" ? s.testToken : undefined,
+    muted: s.muted ? 1 : undefined,
   }),
+  head: () => noindexHead("Video call"),
   component: CallPage,
 });
 
-const MENTOR_SESSION_KEY = "mentor_session_token";
+type Stage =
+  | { name: "loading" }
+  | { name: "error"; message: string }
+  | { name: "lobby"; info: LobbyInfo & { role: "mentor" | "student" } }
+  | { name: "call"; info: LobbyInfo & { role: "mentor" | "student" }; joined: JoinedRoom; choice: LobbyChoice }
+  | { name: "after"; joined: JoinedRoom; reason: EndReason; seconds: number };
 
-type ActiveSession = {
-  room: RoomPreview;
-  role: CallRole;
-  roomTicket: string;
-  iceServers: IceServerConfig[];
-  preJoinMaxSeq: number;
-  peerPresent: boolean;
-  peerGeneration: number;
-  turnLatencyMs: number | null;
-  stream: MediaStream | null;
-  micMuted: boolean;
-  camOff: boolean;
-};
+function mentorToken(): string | undefined {
+  try {
+    return localStorage.getItem("mentor_session_token") ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function CallPage() {
   const { roomCode } = Route.useParams();
-  const { testToken } = Route.useSearch();
-  const { user, loading: authLoading } = useAuth();
+  const { testToken, muted } = Route.useSearch();
+  const { user, loading } = useAuth();
   const navigate = useNavigate();
-
-  const [mentorToken, setMentorToken] = useState<string | null>(null);
-  const [clientReady, setClientReady] = useState(false);
-
-  const [preview, setPreview] = useState<{
-    room: RoomPreview;
-    role: CallRole;
-    canEnter: boolean;
-    windowReason: string | null;
-  } | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [stage, setStage] = useState<Stage>({ name: "loading" });
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [active, setActive] = useState<ActiveSession | null>(null);
-  const [endedNotice, setEndedNotice] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const mentor = useMemo(() => (testToken ? undefined : mentorToken()), [testToken]);
+
+  async function access(): Promise<CallAccess> {
+    if (testToken) return { roomCode, testToken };
+    return { roomCode, mentorToken: mentor, firebaseToken: await user?.getIdToken() };
+  }
 
   useEffect(() => {
-    try {
-      setMentorToken(localStorage.getItem(MENTOR_SESSION_KEY));
-    } catch {
-      setMentorToken(null);
-    }
-    setClientReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!clientReady || authLoading) return;
-
-    if (!testToken && !mentorToken && !user) {
-      navigate({ to: "/auth", search: { redirect: `/call/${roomCode}` } as any });
+    if (!testToken && loading) return;
+    if (!testToken && !user && !mentor) {
+      void navigate({ to: "/auth", search: { redirect: `/call/${roomCode}` }, replace: true });
       return;
     }
-
     let cancelled = false;
+    setStage({ name: "loading" });
     (async () => {
-      setLoadError(null);
       try {
-        const firebaseToken = !testToken && user ? await user.getIdToken() : undefined;
-        const res = await getCallRoomPreview({
-          data: {
-            roomCode,
-            ...(testToken ? { testToken } : {}),
-            ...(mentorToken && !testToken ? { mentorToken } : {}),
-            ...(firebaseToken ? { firebaseToken } : {}),
-          },
-        });
-        if (!cancelled) {
-          setPreview(res as typeof preview);
-        }
+        const info = await getCallRoomInfo({ data: await access() });
+        if (!cancelled) setStage({ name: "lobby", info });
       } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : "Could not open this 1:1 call room.");
-        }
+        if (!cancelled) setStage({ name: "error", message: err instanceof Error ? err.message : "Couldn't open this call." });
       }
     })();
-
     return () => {
       cancelled = true;
     };
-  }, [clientReady, authLoading, user, mentorToken, testToken, roomCode, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomCode, testToken, loading, user?.uid, attempt]);
 
-  async function handleJoin(opts: { stream: MediaStream | null; micMuted: boolean; camOff: boolean }) {
-    if (!preview) return;
+  // Release camera and mic whenever we leave the call screen.
+  const media = stage.name === "call" ? stage.choice.media : null;
+  useEffect(() => () => media?.getTracks().forEach((t) => t.stop()), [media]);
+
+  async function join(choice: LobbyChoice) {
+    if (stage.name !== "lobby") return;
     setJoining(true);
     setJoinError(null);
     try {
-      const firebaseToken = !testToken && user ? await user.getIdToken() : undefined;
-      const joined = await joinCallRoom({
-        data: {
-          roomCode,
-          ...(testToken ? { testToken } : {}),
-          ...(mentorToken && !testToken ? { mentorToken } : {}),
-          ...(firebaseToken ? { firebaseToken } : {}),
-        },
-      });
-      setActive({
-        room: joined.room as RoomPreview,
-        role: joined.role,
-        roomTicket: joined.roomTicket,
-        iceServers: joined.iceServers,
-        preJoinMaxSeq: joined.preJoinMaxSeq,
-        peerPresent: joined.peerPresent,
-        peerGeneration: joined.peerGeneration,
-        turnLatencyMs: joined.turnLatencyMs,
-        stream: opts.stream,
-        micMuted: opts.micMuted,
-        camOff: opts.camOff,
-      });
+      const joined = await joinCallRoom({ data: await access() });
+      setStage({ name: "call", info: stage.info, joined, choice });
     } catch (err) {
-      opts.stream?.getTracks().forEach((t) => t.stop());
-      setJoinError(err instanceof Error ? err.message : "Failed to join the call.");
+      setJoinError(err instanceof Error ? err.message : "Couldn't join the call.");
     } finally {
       setJoining(false);
     }
   }
 
-  function backDestination() {
-    if (testToken) return "/admin/dashboard?tab=videoTest";
-    if (mentorToken && preview?.role === "mentor") return "/mentor/dashboard?tab=sessions";
-    return "/my-sessions";
-  }
-
-  if (!clientReady || (authLoading && !testToken && !mentorToken)) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0c111d] text-white">
-        <Loader2 className="h-6 w-6 animate-spin text-white/60" />
-      </div>
-    );
-  }
-
-  if (endedNotice !== null) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0c111d] p-4 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#141b2b] p-8 text-center">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-500/15 text-emerald-300">
-            <CheckCircle2 className="h-7 w-7" />
-          </div>
-          <h1 className="mt-4 font-display text-2xl font-extrabold">Call ended</h1>
-          <p className="mt-2 text-sm text-white/65">{endedNotice || "Your encrypted 1:1 session has wrapped up."}</p>
-          <div className="mt-6 flex flex-col gap-2">
-            <a
-              href={backDestination()}
-              className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-6 text-sm font-bold text-[#141b2b]"
-            >
-              Return to dashboard
-            </a>
-            {preview?.canEnter && !/ended/i.test(endedNotice) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEndedNotice(null);
-                  setActive(null);
-                }}
-                className="min-h-10 text-xs font-semibold text-white/65 hover:text-white"
-              >
-                Rejoin call
-              </button>
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#0f1524] text-white" data-ph-block>
+      {stage.name === "loading" && (
+        <div className="m-auto">
+          <Loader2 className="h-7 w-7 animate-spin text-white/60" />
+        </div>
+      )}
+      {stage.name === "error" && (
+        <div className="m-auto max-w-md p-6 text-center">
+          <h1 className="font-display text-2xl font-extrabold">Can't open this call</h1>
+          <p className="mt-2 text-sm text-white/70">{stage.message}</p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#141b2b]">Try again</button>
+            {!testToken && !user && (
+              <Link to="/auth" search={{ redirect: `/call/${roomCode}` }} className="rounded-full border border-white/25 px-5 py-2.5 text-sm font-bold">Sign in as student</Link>
             )}
+            <Link to="/" className="rounded-full border border-white/25 px-5 py-2.5 text-sm font-bold">Go home</Link>
           </div>
         </div>
-      </div>
-    );
-  }
-
-  if (active) {
-    return (
-      <CallRoom
-        room={active.room}
-        role={active.role}
-        roomTicket={active.roomTicket}
-        iceServers={active.iceServers}
-        preJoinMaxSeq={active.preJoinMaxSeq}
-        peerPresent={active.peerPresent}
-        peerGeneration={active.peerGeneration}
-        turnLatencyMs={active.turnLatencyMs}
-        initialStream={active.stream}
-        initialMicMuted={active.micMuted}
-        initialCamOff={active.camOff}
-        onEnded={(reason) => {
-          setActive(null);
-          setEndedNotice(reason ?? "You left the call.");
-        }}
-      />
-    );
-  }
-
-  if (loadError) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0c111d] p-4 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#141b2b] p-8 text-center">
-          <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-rose-500/20 text-rose-300">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <h1 className="mt-4 font-display text-xl font-bold">Cannot open call room</h1>
-          <p className="mt-2 text-sm text-white/65">{loadError}</p>
-          <Link
-            to="/my-sessions"
-            className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-white px-6 text-sm font-bold text-[#141b2b]"
-          >
-            Go to My Sessions
-          </Link>
+      )}
+      {stage.name === "lobby" && (
+        <div className="m-auto w-full">
+          <GreenRoom info={stage.info} startMuted={!!muted} joining={joining} error={joinError} onJoin={(c) => void join(c)} />
         </div>
-      </div>
-    );
-  }
+      )}
+      {stage.name === "call" && (
+        <CallRoom
+          key={stage.joined.roomTicket}
+          joined={stage.joined}
+          roomCode={roomCode}
+          media={stage.choice.media}
+          initial={{ mic: stage.choice.mic, cam: stage.choice.cam }}
+          muteRemote={!!muted}
+          onEnd={(reason, seconds) => setStage({ name: "after", joined: stage.joined, reason, seconds })}
+        />
+      )}
+      {stage.name === "after" && <AfterCall {...stage} onRejoin={() => setAttempt((a) => a + 1)} />}
+    </div>
+  );
+}
 
-  if (!preview) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0c111d] text-white">
-        <Loader2 className="h-6 w-6 animate-spin text-white/60" />
-      </div>
-    );
+const HEADLINE: Record<EndReason, string> = {
+  left: "You left the call",
+  ended: "The call has ended",
+  replaced: "You joined from another tab or device",
+  expired: "Your call session expired",
+};
+
+function AfterCall({ joined, reason, seconds, onRejoin }: { joined: JoinedRoom; reason: EndReason; seconds: number; onRejoin: () => void }) {
+  const [done, setDone] = useState<"idle" | "busy" | "done">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const isMentor = joined.role === "mentor" && !joined.isTest;
+
+  async function complete() {
+    setDone("busy");
+    setError(null);
+    try {
+      await completeCallSession({ data: { roomTicket: joined.roomTicket } });
+      setDone("done");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't mark it complete.");
+      setDone("idle");
+    }
   }
 
   return (
-    <GreenRoom
-      room={preview.room}
-      role={preview.role}
-      canEnter={preview.canEnter}
-      windowReason={preview.windowReason}
-      joining={joining}
-      joinError={joinError}
-      onJoin={handleJoin}
-      onCancel={() => {
-        window.location.href = backDestination();
-      }}
-    />
+    <div className="m-auto max-w-md p-6 text-center">
+      <h1 className="font-display text-3xl font-extrabold">{HEADLINE[reason]}</h1>
+      <p className="mt-2 text-sm text-white/60">
+        {joined.title} · {Math.floor(seconds / 60)} min {seconds % 60} s
+      </p>
+      {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
+      <div className="mt-6 flex flex-col gap-2">
+        {isMentor && done !== "done" && (
+          <button type="button" onClick={() => void complete()} disabled={done === "busy"} className="min-h-11 rounded-full bg-emerald-400 text-sm font-bold text-black disabled:opacity-50">
+            Mark session complete
+          </button>
+        )}
+        {done === "done" && <p className="text-sm font-bold text-emerald-300">Session marked complete.</p>}
+        {(reason === "left" || reason === "replaced" || (reason === "ended" && isMentor && done !== "done")) && (
+          <button type="button" onClick={onRejoin} className="min-h-11 rounded-full bg-white text-sm font-bold text-[#141b2b]">Rejoin</button>
+        )}
+        {joined.isTest ? (
+          <a href="/admin/dashboard?tab=videoTest" className="min-h-11 content-center rounded-full border border-white/25 text-sm font-bold">Return to Admin Video Lab</a>
+        ) : (
+          <a href={joined.role === "mentor" ? "/mentor/dashboard" : "/my-sessions"} className="min-h-11 content-center rounded-full border border-white/25 text-sm font-bold">
+            {joined.role === "mentor" ? "Back to mentor portal" : "Back to my sessions"}
+          </a>
+        )}
+      </div>
+    </div>
   );
 }

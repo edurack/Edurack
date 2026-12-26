@@ -12,10 +12,10 @@ import {
   IconX as X,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth-context";
+import { edurackCallPath } from "@/lib/call-link";
 import { listMyBookedSessions, cancelMyBooking } from "@/server-functions/student-sessions";
 import { AppHeader } from "@/components/app-header";
 import { MentorAvatar, PhasePill, priceLabel } from "@/components/sessions/session-ui";
-import { extractCallRoomCode } from "@/lib/video-room-core";
 import { SITE_URL } from "@/lib/seo";
 import {
   buildIcs,
@@ -294,25 +294,16 @@ function NextUp({ item, now, onCancel }: { item: { b: Booking; phase: SessionPha
           <p className="truncate text-sm text-white/60">
             with {b.mentorName} · {relativeDay(b.date, now)}, {formatTimeRange(b.time, b.duration)} IST
           </p>
+          {edurackCallPath(b.link) && <p className="mt-1 text-xs font-semibold text-emerald-300">Edurack Video · Encrypted</p>}
         </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {canJoin ? (
-          (() => {
-            const roomCode = extractCallRoomCode(b.link);
-            return roomCode ? (
-              <Link to="/call/$roomCode" params={{ roomCode }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
-                <Video className="h-4 w-4" />
-                Join Edurack 1:1 call
-              </Link>
-            ) : (
-              <a href={b.link as string} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
-                <Video className="h-4 w-4" />
-                Join session
-              </a>
-            );
-          })()
+          <a href={edurackCallPath(b.link) ?? (b.link as string)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
+            <Video className="h-4 w-4" />
+            Join session
+          </a>
         ) : b.link ? (
           <span className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-5 text-sm font-semibold text-white/80">Join link opens 15 min before</span>
         ) : (
@@ -357,6 +348,7 @@ function SessionRow({ b, phase, now, onCancel }: { b: Booking; phase: SessionPha
           <p className="mt-0.5 text-xs text-muted-foreground">
             {formatDateLong(b.date)} · {formatTimeRange(b.time, b.duration)} IST · {b.isFree ? "Free" : priceLabel({ isFree: false, price: b.price })}
             {b.paymentStatus === "refunded" && <span className="ml-1.5 font-semibold text-foreground/70">· Refunded</span>}
+            {active && edurackCallPath(b.link) && <span className="ml-1.5 font-semibold text-emerald-700">· Edurack Video · Encrypted</span>}
           </p>
         </div>
       </div>
@@ -365,20 +357,10 @@ function SessionRow({ b, phase, now, onCancel }: { b: Booking; phase: SessionPha
         {active ? (
           <>
             {canJoin ? (
-              (() => {
-                const roomCode = extractCallRoomCode(b.link);
-                return roomCode ? (
-                  <Link to="/call/$roomCode" params={{ roomCode }} className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
-                    <Video className="h-4 w-4" />
-                    Join 1:1 call
-                  </Link>
-                ) : (
-                  <a href={b.link as string} target="_blank" rel="noreferrer" className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
-                    <Video className="h-4 w-4" />
-                    Join
-                  </a>
-                );
-              })()
+              <a href={edurackCallPath(b.link) ?? (b.link as string)} target="_blank" rel="noreferrer" className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
+                <Video className="h-4 w-4" />
+                Join
+              </a>
             ) : (
               <span className="text-xs text-muted-foreground">{b.link ? "Join link opens 15 min before" : "Mentor will add the meeting link"}</span>
             )}

@@ -503,48 +503,40 @@ export const setMeetingLinkForSession = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Creates or restores an internal Edurack 1:1 WebRTC video room for a booked session.
+// Creates (or with `regenerate`, replaces) the Edurack call link on a 1:1 booking.
 export const provisionEdurackRoomForSession = createServerFn({ method: "POST" })
-  .validator((d: { token: string; offeringId: string; sessionDate: string; startTime: string }) => d)
+  .validator((d: { token: string; offeringId: string; sessionDate: string; startTime: string; regenerate?: boolean }) => d)
   .handler(async ({ data }) => {
     const mentorId = await requireMentor(data.token);
+    const { data: offering, error: offeringErr } = await supabase
+      .from("mentor_session_offerings")
+      .select("capacity")
+      .eq("id", data.offeringId)
+      .eq("mentor_id", mentorId)
+      .maybeSingle();
+    if (offeringErr) throw new Error(offeringErr.message);
+    if (!offering || (offering.capacity ?? 1) !== 1) throw new Error("Edurack video rooms are for 1:1 sessions only.");
+
     const { data: rows, error } = await supabase
       .from("mentor_session_bookings")
-      .select("*, mentor_session_offerings(title, capacity)")
+      .select("id")
       .eq("mentor_id", mentorId)
       .eq("offering_id", data.offeringId)
       .eq("session_date", data.sessionDate)
       .eq("start_time", data.startTime)
-      .neq("status", "cancelled");
+      .eq("status", "upcoming");
     if (error) throw new Error(error.message);
-    const active = rows ?? [];
-    if (active.length === 0) throw new Error("No active booking found for this session.");
-    const first = active[0] as any;
-    const capacity = Number(first.mentor_session_offerings?.capacity ?? 1);
-    if (capacity > 1 || active.length > 1) {
-      throw new Error("Edurack native video rooms are currently built for 1:1 sessions only. Paste a group Meet/Zoom link instead.");
-    }
+    if (rows?.length !== 1) throw new Error("This needs exactly one active booking on the session.");
 
-    const { ObjectId } = await import("mongodb");
-    const mongo = await getDb();
-    const mentorDoc = ObjectId.isValid(mentorId)
-      ? await mongo.collection("mentors").findOne({ _id: new ObjectId(mentorId) }, { projection: { name: 1 } })
-      : null;
-
-    const { provisionBookingVideoRoom } = await import("@/lib/video-room-server");
-    const res = await provisionBookingVideoRoom({
-      bookingId: first.id as string,
-      mentorId,
-      studentUid: first.student_uid as string,
-      title: (first.mentor_session_offerings?.title as string) ?? "1:1 Mentorship Session",
-      mentorName: (mentorDoc?.name as string) ?? "Mentor",
-      studentName: (first.student_name as string) ?? "Student",
-      sessionDate: String(first.session_date).slice(0, 10),
-      startTime: String(first.start_time).slice(0, 5),
-      durationMinutes: Number(first.duration_minutes ?? 30),
-      overwriteMeetingLink: true,
-    });
-    return { ok: true, meetingLink: res.meetingLink };
+    const video = await import("@/lib/video-room-server");
+    const link = data.regenerate ? await video.regenerateBookingVideoRoom(rows[0].id) : await video.ensureBookingVideoRoom(rows[0].id);
+    const { error: upErr } = await supabase
+      .from("mentor_session_bookings")
+      .update({ meeting_link: link })
+      .eq("id", rows[0].id)
+      .eq("mentor_id", mentorId);
+    if (upErr) throw new Error(upErr.message);
+    return { ok: true as const, link };
   });
 
 // ─── Running a session: cancel / complete / no-show ─────────────────────

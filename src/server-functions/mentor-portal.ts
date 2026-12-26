@@ -356,6 +356,7 @@ type CreateSessionInput = {
   studentUid?: string;
   durationMinutes?: number;
   meetingLink?: string;
+  // OneOnOne only: create an Edurack video room instead of using an external link.
   useEdurackVideo?: boolean;
   lectureUrl?: string;
   lectureTitle?: string;
@@ -428,15 +429,14 @@ export const createMentorshipSession = createServerFn({ method: "POST" })
     const db = await getDb();
 
     if (track === "OneOnOne") {
-      const { studentUid, durationMinutes, useEdurackVideo } = data.session;
+      const { studentUid, durationMinutes } = data.session;
       if (!studentUid) throw new Error("Select a student for a 1:1 session.");
       if (!durationMinutes || durationMinutes <= 0) throw new Error("Enter a valid session duration.");
       if (durationMinutes > MAX_DURATION_MINUTES) {
         throw new Error(`Session duration cannot exceed ${MAX_DURATION_MINUTES} minutes (3 hours).`);
       }
-      if (!useEdurackVideo && !data.session.meetingLink?.trim()) {
-        throw new Error("Provide a meeting link or enable Edurack Video Room for this 1:1 session.");
-      }
+      const useRoom = Boolean(data.session.useEdurackVideo);
+      if (!useRoom && !data.session.meetingLink?.trim()) throw new Error("Provide a meeting link for this 1:1 session.");
 
       const existingCount = await db.collection("mentorshipSessions").countDocuments({
         mentorId,
@@ -457,7 +457,7 @@ export const createMentorshipSession = createServerFn({ method: "POST" })
         track: "OneOnOne",
         studentUid,
         durationMinutes,
-        meetingLink: useEdurackVideo ? null : data.session.meetingLink!.trim(),
+        meetingLink: useRoom ? null : data.session.meetingLink!.trim(),
         lectureUrl: null,
         lectureTitle: null,
         isFreePreview: false,
@@ -465,28 +465,18 @@ export const createMentorshipSession = createServerFn({ method: "POST" })
         status: "scheduled",
         createdAt: new Date(),
       });
-      const insertedId = String(result.insertedId);
-
-      if (useEdurackVideo) {
+      if (useRoom) {
         try {
-          const { provisionBatchOneOnOneVideoRoom } = await import("@/lib/video-room-server");
-          const provisioned = await provisionBatchOneOnOneVideoRoom({
-            batchSessionId: insertedId,
-            batchId,
-            mentorId,
-            studentUid,
-            scheduledAtIso: scheduledAt,
-            durationMinutes,
-          });
-          await db
-            .collection("mentorshipSessions")
-            .updateOne({ _id: result.insertedId }, { $set: { meetingLink: provisioned.meetingLink } });
+          const { ensureBatchOneOnOneVideoRoom } = await import("@/lib/video-room-server");
+          const link = await ensureBatchOneOnOneVideoRoom(String(result.insertedId));
+          await db.collection("mentorshipSessions").updateOne({ _id: result.insertedId }, { $set: { meetingLink: link } });
         } catch (err) {
+          console.error("[createMentorshipSession] video room failed:", err);
           await db.collection("mentorshipSessions").deleteOne({ _id: result.insertedId });
-          throw err;
+          throw new Error("Couldn't create the Edurack video room. Try again, or paste an external link instead.");
         }
       }
-      return { ok: true, id: insertedId };
+      return { ok: true, id: String(result.insertedId) };
     }
 
     if (track === "BatchMeet") {
@@ -579,14 +569,6 @@ export const updateSessionStatus = createServerFn({ method: "POST" })
     await db
       .collection("mentorshipSessions")
       .updateOne({ _id: new ObjectId(data.sessionId) }, { $set: { status: data.status } });
-    if (data.status === "cancelled") {
-      try {
-        const { cancelVideoRoomForBatchSession } = await import("@/lib/video-room-server");
-        await cancelVideoRoomForBatchSession(data.sessionId);
-      } catch {
-        // non-fatal
-      }
-    }
     return { ok: true };
   });
 
@@ -625,12 +607,6 @@ export const bulkCancelSessions = createServerFn({ method: "POST" })
       { _id: { $in: data.sessionIds.map((id) => new ObjectId(id)) }, mentorId, status: "scheduled" },
       { $set: { status: "cancelled", cancelReason: data.reason.trim() || null } },
     );
-    try {
-      const { cancelVideoRoomForBatchSession } = await import("@/lib/video-room-server");
-      await Promise.all(data.sessionIds.map((id) => cancelVideoRoomForBatchSession(id)));
-    } catch {
-      // non-fatal
-    }
     return { ok: true, cancelledCount: result.modifiedCount };
   });
 

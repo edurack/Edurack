@@ -1,206 +1,119 @@
-// Admin-only server functions for testing Edurack's Cloudflare TURN 1:1 video
-// calls WITHOUT needing mentor account credentials. All test calls stay
-// strictly isolated as `source_type = 'admin_test'` and never touch bookings,
-// payouts, or student/mentor emails.
+// Admin Video Call Lab: full 1:1 calls in isolated `admin_test` rooms.
+// Nothing here can read or enter a real student–mentor room.
 import { createServerFn } from "@tanstack/react-start";
-import { adminAuth } from "@/lib/firebase-admin";
-import { SITE_URL } from "@/lib/seo";
-import { logAdminAction } from "@/lib/team-core";
-import { ensureVideoSchema, isMissingVideoSchemaError, videoDb } from "@/lib/video-db";
-import { buildCallPath, buildCallUrl, fetchCloudflareTurnServers } from "@/lib/video-room-core";
-import {
-  formatVideoSchemaError,
-  getCloudflareTurnCredentialsFromEnv,
-  mintAdminTestToken,
-  rowToVideoRoom,
-} from "@/lib/video-room-server";
+import { TEST_TOKEN_TTL_MS, signTestToken, videoSecret } from "@/lib/video-room-core";
+import { fetchCloudflareIceServers, turnConfigured } from "@/lib/video-turn";
+import type { RoomRow } from "@/lib/video-room-server";
 
 async function requireAdmin(token: string) {
+  const { adminAuth } = await import("@/lib/firebase-admin");
   const decoded = await adminAuth.verifyIdToken(token);
-  if (decoded.admin !== true) {
-    throw new Error("Forbidden: admin access required");
-  }
+  if (decoded.admin !== true) throw new Error("Forbidden: admin access required");
   return decoded;
 }
 
-export const getVideoLabStatus = createServerFn({ method: "POST" })
+async function audit(token: string, action: string, detail: Record<string, unknown>) {
+  const { logAdminAction } = await import("@/lib/team-core");
+  await logAdminAction(token, action, detail, "Video calls");
+}
+
+export const checkCloudflareTurnHealth = createServerFn({ method: "POST" })
   .validator((d: { token: string }) => d)
   .handler(async ({ data }) => {
-    const admin = await requireAdmin(data.token);
-
-    const turnConfigured = Boolean(
-      process.env.CLOUDFLARE_TURN_KEY_ID?.trim() && process.env.CLOUDFLARE_TURN_API_TOKEN?.trim(),
-    );
-    const signingConfigured = Boolean(
-      process.env.VIDEO_ROOM_SECRET?.trim() ||
-        process.env.MENTOR_SESSION_SECRET?.trim() ||
-        process.env.ADMIN_PASSKEY?.trim(),
-    );
-    const realtimeConfigured = Boolean(
-      (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL) && process.env.VITE_SUPABASE_ANON_KEY,
-    );
-
-    let schemaReady = false;
-    let testRooms: Array<{
-      id: string;
-      roomCode: string;
-      title: string;
-      status: string;
-      durationMinutes: number;
-      forceTurnRelay: boolean;
-      mentorJoinedAt: string | null;
-      studentJoinedAt: string | null;
-      mentorGeneration: number;
-      studentGeneration: number;
-      signalCount: number;
-      createdAt: string;
-      mentorPath: string;
-      studentPath: string;
-      mentorUrl: string;
-      studentUrl: string;
-    }> = [];
-
+    await requireAdmin(data.token);
+    let secretSet = true;
     try {
-      const db = await videoDb();
-      const res = await db.query(`
-        select r.*,
-          (select count(*)::int from edurack_video.signals s where s.room_id = r.id) as signal_count
-        from edurack_video.rooms r
-        where r.source_type = 'admin_test'
-        order by r.created_at desc
-        limit 20
-      `);
-      schemaReady = true;
-      for (const r of res.rows) {
-        const room = rowToVideoRoom(r);
-        const [mentorToken, studentToken] = await Promise.all([
-          mintAdminTestToken({ room, role: "mentor", adminUid: admin.uid }),
-          mintAdminTestToken({ room, role: "student", adminUid: admin.uid }),
-        ]);
-        testRooms.push({
-          id: room.id,
-          roomCode: room.roomCode,
-          title: room.title,
-          status: room.status,
-          durationMinutes: room.durationMinutes,
-          forceTurnRelay: room.forceTurnRelay,
-          mentorJoinedAt: room.mentorJoinedAt,
-          studentJoinedAt: room.studentJoinedAt,
-          mentorGeneration: room.mentorGeneration,
-          studentGeneration: room.studentGeneration,
-          signalCount: Number(r.signal_count ?? 0),
-          createdAt: room.createdAt,
-          mentorPath: buildCallPath(room.roomCode, mentorToken),
-          studentPath: buildCallPath(room.roomCode, studentToken),
-          mentorUrl: buildCallUrl(SITE_URL, room.roomCode, mentorToken),
-          studentUrl: buildCallUrl(SITE_URL, room.roomCode, studentToken),
-        });
-      }
-    } catch (err) {
-      if (!isMissingVideoSchemaError(err)) throw err;
+      videoSecret();
+    } catch {
+      secretSet = false;
     }
-
-    return {
-      schemaReady,
-      turnConfigured,
-      signingConfigured,
-      realtimeConfigured,
-      testRooms,
-    };
+    let database = "ok";
+    try {
+      const { query } = await import("@/lib/video-room-server");
+      await query("select 1 from edurack_video.rooms limit 1");
+    } catch (err) {
+      database = err instanceof Error ? err.message : "unavailable";
+    }
+    const base = { keysSet: turnConfigured(), secretSet, database };
+    const started = Date.now();
+    try {
+      const { iceServers } = await fetchCloudflareIceServers({ customIdentifier: "admin-health", ttlSeconds: 120 });
+      const urls = iceServers.flatMap((s) => s.urls);
+      return {
+        ...base,
+        ok: true,
+        error: null as string | null,
+        latencyMs: Date.now() - started,
+        serverCount: urls.length,
+        stun: urls.some((u) => u.startsWith("stun:")),
+        turnUdp: urls.some((u) => u.startsWith("turn:") && u.includes("transport=udp")),
+        turnTcp: urls.some((u) => u.startsWith("turn:") && u.includes("transport=tcp")),
+        turnTls: urls.some((u) => u.startsWith("turns:")),
+      };
+    } catch (err) {
+      return {
+        ...base,
+        ok: false,
+        error: err instanceof Error ? err.message : "Cloudflare TURN is unreachable.",
+        latencyMs: Date.now() - started,
+        serverCount: 0,
+        stun: false,
+        turnUdp: false,
+        turnTcp: false,
+        turnTls: false,
+      };
+    }
   });
 
-export const initVideoSchema = createServerFn({ method: "POST" })
-  .validator((d: { token: string }) => d)
-  .handler(async ({ data }) => {
-    await requireAdmin(data.token);
-    await logAdminAction(data.token, "initVideoSchema", {}, "VideoCallLab");
-    await ensureVideoSchema();
-    return { ok: true };
-  });
-
-export const testCloudflareTurnConnection = createServerFn({ method: "POST" })
-  .validator((d: { token: string }) => d)
-  .handler(async ({ data }) => {
-    await requireAdmin(data.token);
-    const { keyId, apiToken } = getCloudflareTurnCredentialsFromEnv();
-    const res = await fetchCloudflareTurnServers({
-      keyId,
-      apiToken,
-      customIdentifier: "edurack_admin_healthcheck",
-      ttlSeconds: 300,
-    });
-
-    const allUrls = res.iceServers.flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]));
-    return {
-      ok: true,
-      latencyMs: res.latencyMs,
-      ttlSeconds: res.ttlSeconds,
-      iceServerCount: res.iceServers.length,
-      urls: allUrls,
-      hasStun: allUrls.some((u) => u.startsWith("stun:")),
-      hasTurnUdp: allUrls.some((u) => u.startsWith("turn:") && u.includes("transport=udp")),
-      hasTurnTcp: allUrls.some((u) => u.startsWith("turn:") && u.includes("transport=tcp")),
-      hasTurnTls: allUrls.some((u) => u.startsWith("turns:")),
-    };
-  });
+async function testLinks(roomId: string, roomCode: string, createdAt: Date) {
+  // Links expire with the room, however often the list is reloaded.
+  const exp = new Date(createdAt).getTime() + TEST_TOKEN_TTL_MS;
+  const link = async (role: "mentor" | "student") => `/call/${roomCode}?testToken=${await signTestToken({ roomId, role, exp })}`;
+  return { mentorPath: await link("mentor"), studentPath: await link("student"), expiresAt: exp };
+}
 
 export const createAdminTestCall = createServerFn({ method: "POST" })
-  .validator(
-    (d: { token: string; title?: string; durationMinutes?: number; forceTurnRelay?: boolean }) => d,
-  )
+  .validator((d: { token: string; title: string; durationMinutes: number; forceTurnRelay: boolean }) => d)
   .handler(async ({ data }) => {
     const admin = await requireAdmin(data.token);
-    await logAdminAction(
-      data.token,
-      "createAdminTestCall",
-      { durationMinutes: data.durationMinutes ?? 30, forceTurnRelay: Boolean(data.forceTurnRelay) },
-      "VideoCallLab",
+    const minutes = Math.min(180, Math.max(5, Math.round(Number(data.durationMinutes) || 30)));
+    const title = String(data.title ?? "").trim().slice(0, 80) || "Admin test call";
+    videoSecret();
+    const { query, newRoomCode } = await import("@/lib/video-room-server");
+    const [room] = await query<RoomRow>(
+      `insert into edurack_video.rooms
+         (room_code, source_type, created_by_admin_uid, title, duration_minutes, scheduled_start_at, scheduled_end_at, force_turn_relay)
+       values ($1, 'admin_test', $2, $3, $4, now(), now() + make_interval(mins => $4), $5) returning *`,
+      [await newRoomCode(), admin.uid, title, minutes, Boolean(data.forceTurnRelay)],
     );
+    await audit(data.token, "createAdminTestCall", { title, durationMinutes: minutes });
+    return { roomId: room.id, ...(await testLinks(room.id, room.room_code, room.created_at)) };
+  });
 
-    const { randomBytes } = await import("node:crypto");
-    const id = randomBytes(12).toString("hex");
-    const roomCode = randomBytes(16).toString("base64url");
-    const durationMinutes = Math.min(180, Math.max(10, Math.round(data.durationMinutes ?? 30)));
-    const title = data.title?.trim().slice(0, 80) || "Admin QA · 1:1 Mentorship Test";
-    const startAt = new Date();
-    const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
-
-    let row: any;
-    try {
-      const db = await videoDb();
-      const res = await db.query(
-        `insert into edurack_video.rooms
-           (id, room_code, source_type, created_by_admin_uid, title, mentor_name, student_name, duration_minutes, scheduled_start_at, scheduled_end_at, status, force_turn_relay)
-         values ($1, $2, 'admin_test', $3, $4, 'Mentor (Admin Sim)', 'Student (Admin Sim)', $5, $6, $7, 'scheduled', $8)
-         returning *`,
-        [
-          id,
-          roomCode,
-          admin.uid,
-          title,
-          durationMinutes,
-          startAt.toISOString(),
-          endAt.toISOString(),
-          Boolean(data.forceTurnRelay),
-        ],
-      );
-      row = res.rows[0];
-    } catch (err) {
-      throw formatVideoSchemaError(err);
-    }
-
-    const room = rowToVideoRoom(row);
-    const [mentorToken, studentToken] = await Promise.all([
-      mintAdminTestToken({ room, role: "mentor", adminUid: admin.uid }),
-      mintAdminTestToken({ room, role: "student", adminUid: admin.uid }),
-    ]);
-
+export const listAdminTestCalls = createServerFn({ method: "POST" })
+  .validator((d: { token: string }) => d)
+  .handler(async ({ data }) => {
+    await requireAdmin(data.token);
+    const { query } = await import("@/lib/video-room-server");
+    const rows = await query<RoomRow & { signal_count: number }>(
+      `select r.*, (select count(*)::int from edurack_video.signals s where s.room_id = r.id) as signal_count
+       from edurack_video.rooms r where r.source_type = 'admin_test' order by r.created_at desc limit 25`,
+    );
+    const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
     return {
-      room,
-      mentorPath: buildCallPath(room.roomCode, mentorToken),
-      studentPath: buildCallPath(room.roomCode, studentToken),
-      mentorUrl: buildCallUrl(SITE_URL, room.roomCode, mentorToken),
-      studentUrl: buildCallUrl(SITE_URL, room.roomCode, studentToken),
+      rooms: await Promise.all(
+        rows.map(async (r) => ({
+          id: r.id,
+          title: r.title,
+          status: r.status,
+          forceTurnRelay: r.force_turn_relay,
+          createdAt: iso(r.created_at) as string,
+          mentorJoinedAt: iso(r.mentor_joined_at),
+          studentJoinedAt: iso(r.student_joined_at),
+          signalCount: r.signal_count,
+          ...(await testLinks(r.id, r.room_code, r.created_at)),
+        })),
+      ),
     };
   });
 
@@ -208,25 +121,26 @@ export const endAdminTestCall = createServerFn({ method: "POST" })
   .validator((d: { token: string; roomId: string }) => d)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    const db = await videoDb();
-    await db.query(
-      `update edurack_video.rooms
-       set status = 'ended', ended_at = now(), ended_by = 'admin', updated_at = now()
-       where id = $1 and source_type = 'admin_test'`,
+    const { query } = await import("@/lib/video-room-server");
+    await query(
+      "update edurack_video.rooms set status = 'ended', ended_at = now(), ended_by = 'admin' where id = $1 and source_type = 'admin_test'",
       [data.roomId],
     );
+    await audit(data.token, "endAdminTestCall", { roomId: data.roomId });
     return { ok: true };
   });
 
-export const cleanupAdminTestCalls = createServerFn({ method: "POST" })
+export const cleanupExpiredTestCalls = createServerFn({ method: "POST" })
   .validator((d: { token: string }) => d)
   .handler(async ({ data }) => {
     await requireAdmin(data.token);
-    const db = await videoDb();
-    const res = await db.query(
+    const { query } = await import("@/lib/video-room-server");
+    const rows = await query(
       `delete from edurack_video.rooms
-       where source_type = 'admin_test'
-         and (status in ('ended', 'cancelled') or created_at < now() - interval '6 hours')`,
+       where source_type = 'admin_test' and (status = 'ended' or created_at < now() - make_interval(secs => $1))
+       returning id`,
+      [TEST_TOKEN_TTL_MS / 1000],
     );
-    return { ok: true, deleted: res.rowCount ?? 0 };
+    await audit(data.token, "cleanupExpiredTestCalls", { removed: rows.length });
+    return { removed: rows.length };
   });

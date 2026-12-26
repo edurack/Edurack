@@ -1,569 +1,262 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Activity,
-  Camera,
-  CameraOff,
-  Clock,
-  MessageSquare,
-  Mic,
-  MicOff,
-  MonitorOff,
-  MonitorUp,
-  PhoneOff,
-  RefreshCw,
-  Send,
-  ShieldCheck,
-  Volume2,
-  Wifi,
-  X,
-} from "lucide-react";
-import { DiagnosticsHud } from "@/components/video/diagnostics-hud";
-import type { RoomPreview } from "@/components/video/green-room";
-import {
-  EdurackCallController,
-  type CallConnectionState,
-  type ChatMessage,
-  type RemoteMediaState,
-  type SignalLogEntry,
-  type WebRtcStatsSnapshot,
-} from "@/lib/webrtc-call";
-import type { CallRole, IceServerConfig } from "@/lib/video-room-core";
+  IconActivity as Activity,
+  IconHandStop as Hand,
+  IconMessage as Message,
+  IconMicrophone as Mic,
+  IconMicrophoneOff as MicOff,
+  IconPhoneOff as PhoneOff,
+  IconScreenShare as ScreenShare,
+  IconScreenShareOff as ScreenShareOff,
+  IconShieldLock as ShieldLock,
+  IconVideo as Video,
+  IconVideoOff as VideoOff,
+  IconWifi1 as LowData,
+  IconX as X,
+} from "@tabler/icons-react";
+import { useCall, type EndReason, type JoinedRoom } from "./use-call";
+import { MediaView } from "./media-view";
+import { DiagnosticsHud } from "./diagnostics-hud";
 
-function formatClock(totalSeconds: number): string {
-  const abs = Math.abs(Math.floor(totalSeconds));
-  const m = Math.floor(abs / 60);
-  const s = abs % 60;
-  const prefix = totalSeconds < 0 ? "+" : "";
-  return `${prefix}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+function Control({ label, active, danger, disabled, onClick, children }: { label: string; active?: boolean; danger?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition-colors disabled:opacity-35 ${
+        danger ? "bg-rose-600 hover:bg-rose-500" : active ? "bg-white text-[#141b2b]" : "bg-white/15 hover:bg-white/25"
+      }`}
+    >
+      {children}
+    </button>
+  );
 }
 
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
+};
+
 export function CallRoom({
-  room,
-  role,
-  roomTicket,
-  iceServers,
-  preJoinMaxSeq,
-  peerPresent,
-  peerGeneration,
-  turnLatencyMs,
-  initialStream,
-  initialMicMuted,
-  initialCamOff,
-  onEnded,
+  joined,
+  roomCode,
+  media,
+  initial,
+  muteRemote,
+  onEnd,
 }: {
-  room: RoomPreview;
-  role: CallRole;
-  roomTicket: string;
-  iceServers: IceServerConfig[];
-  preJoinMaxSeq: number;
-  peerPresent: boolean;
-  peerGeneration: number;
-  turnLatencyMs: number | null;
-  initialStream: MediaStream | null;
-  initialMicMuted: boolean;
-  initialCamOff: boolean;
-  onEnded: (reason: string | null) => void;
+  joined: JoinedRoom;
+  roomCode: string;
+  media: MediaStream | null;
+  initial: { mic: boolean; cam: boolean };
+  muteRemote: boolean;
+  onEnd: (reason: EndReason, seconds: number) => void;
 }) {
-  const controllerRef = useRef<EdurackCallController | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
-
-  const [connState, setConnState] = useState<CallConnectionState>(
-    peerPresent ? "negotiating" : "waiting_for_peer",
-  );
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-  const [peerInRoom, setPeerInRoom] = useState(peerPresent);
-  const [micMuted, setMicMuted] = useState(initialMicMuted);
-  const [camOff, setCamOff] = useState(initialCamOff);
-  const [screenSharing, setScreenSharing] = useState(false);
-  const [lowData, setLowData] = useState(false);
-  const [localDisplayStream, setLocalDisplayStream] = useState<MediaStream | null>(initialStream);
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
-  const [remoteMedia, setRemoteMedia] = useState<RemoteMediaState>({
-    micMuted: false,
-    camOff: false,
-    screenSharing: false,
-  });
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-
+  const startedAt = useRef(Date.now());
+  const call = useCall(joined, roomCode, media, initial, (reason) => onEnd(reason, Math.round((Date.now() - startedAt.current) / 1000)));
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatDraft, setChatDraft] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  const [statsOpen, setStatsOpen] = useState(room.sourceType === "admin_test");
-  const [stats, setStats] = useState<WebRtcStatsSnapshot | null>(null);
-  const [logs, setLogs] = useState<SignalLogEntry[]>([]);
-  const [endConfirmOpen, setEndConfirmOpen] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const chatOpenRef = useRef(chatOpen);
-  chatOpenRef.current = chatOpen;
+  const [seen, setSeen] = useState(0);
+  const [draft, setDraft] = useState("");
+  const [hud, setHud] = useState(joined.isTest);
+  const [safety, setSafety] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const [pipLeft, setPipLeft] = useState(false);
+  const chatEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
   }, []);
-
   useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localDisplayStream;
+    if (chatOpen) {
+      setSeen(call.chat.length);
+      chatEnd.current?.scrollIntoView();
     }
-  }, [localDisplayStream]);
+  }, [chatOpen, call.chat.length]);
 
-  useEffect(() => {
-    const el = remoteVideoRef.current;
-    if (!el || !remoteStream) return;
-    el.srcObject = remoteStream;
-    el.play().then(
-      () => setAutoplayBlocked(false),
-      () => setAutoplayBlocked(true),
-    );
-  }, [remoteStream]);
+  const connected = call.connection === "connected";
+  const remaining = new Date(joined.endAt).getTime() - now;
+  const canEndForAll = joined.role === "mentor" || joined.isTest;
+  const unread = chatOpen ? 0 : call.chat.filter((c, i) => i >= seen && !c.mine).length;
+  const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
+  const remoteHasVideo = connected && !!call.peerFlags && (call.peerFlags.cam || call.peerFlags.sharing);
+  // While you present, your screen takes the stage and the other person moves to the corner.
+  const sharing = !!call.screen;
 
-  useEffect(() => {
-    const ctrl = new EdurackCallController({
-      roomId: room.id,
-      roomTicket,
-      role,
-      iceServers,
-      preJoinMaxSeq,
-      peerPresent,
-      peerGeneration,
-      forceTurnRelay: room.forceTurnRelay,
-      turnLatencyMs,
-      localStream: initialStream,
-      initialMediaState: { micMuted: initialMicMuted, camOff: initialCamOff },
-      callbacks: {
-        onStateChange: (next, detail) => {
-          setConnState(next);
-          setStatusNote(detail ?? null);
-          if (next === "ended" || next === "superseded") {
-            onEnded(detail ?? null);
-          }
-        },
-        onRemoteStream: (stream) => setRemoteStream(stream),
-        onRemoteMediaState: (s) => setRemoteMedia(s),
-        onChatMessage: (m) => {
-          setMessages((prev) => [...prev, m]);
-          if (!chatOpenRef.current) setUnreadCount((n) => n + 1);
-        },
-        onStats: (snap) => setStats(snap),
-        onSignalLog: (entry) => setLogs((prev) => [...prev.slice(-39), entry]),
-        onPeerPresenceChange: (present) => setPeerInRoom(present),
-      },
-    });
-    controllerRef.current = ctrl;
-    ctrl.start();
+  const status = call.offline
+    ? "Can't reach the server. Retrying… If this stays, reload the page."
+    : connected
+      ? null
+      : !call.peerPresent
+        ? `Waiting for ${joined.counterpartName} to join…`
+        : call.connection === "failed" || call.connection === "disconnected"
+          ? "Connection interrupted. Reconnecting…"
+          : "Connecting…";
 
-    const onBeforeUnload = () => {
-      ctrl.cleanupTimersAndPeer();
-    };
-    window.addEventListener("pagehide", onBeforeUnload);
-
-    return () => {
-      window.removeEventListener("pagehide", onBeforeUnload);
-      ctrl.cleanupTimersAndPeer();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room.id, roomTicket]);
-
-  const counterpart = role === "mentor" ? room.studentName : room.mentorName;
-  const remainingSec = Math.round((new Date(room.scheduledEndAt).getTime() - nowMs) / 1000);
-  const overtime = remainingSec < 0;
-  const nearEnd = !overtime && remainingSec <= 300;
-  const remoteHasVideo = useMemo(
-    () => Boolean(remoteStream && remoteStream.getVideoTracks().some((t) => t.readyState === "live")),
-    [remoteStream],
+  const remoteView = (small: boolean) => (
+    <>
+      {/* Always mounted: it also plays the other person's sound. */}
+      <MediaView stream={call.remote} muted={muteRemote} className={`h-full w-full ${small ? "object-cover" : "object-contain"} ${remoteHasVideo ? "" : "opacity-0"}`} />
+      {!remoteHasVideo && (
+        <div className="absolute inset-0 grid place-items-center">
+          <span className={`grid place-items-center rounded-full bg-white/10 font-display font-extrabold ${small ? "h-12 w-12 text-lg" : "h-28 w-28 text-5xl"}`}>
+            {joined.counterpartName.slice(0, 1).toUpperCase()}
+          </span>
+        </div>
+      )}
+    </>
   );
-
-  async function toggleMic() {
-    const next = !micMuted;
-    try {
-      await controllerRef.current?.setMicMuted(next);
-      setMicMuted(next);
-    } catch (err) {
-      setStatusNote(err instanceof Error ? err.message : "Could not access microphone.");
-    }
-  }
-
-  async function toggleCam() {
-    const next = !camOff;
-    try {
-      const stream = await controllerRef.current?.setCameraOff(next);
-      if (stream && !screenSharing) setLocalDisplayStream(stream);
-      setCamOff(next);
-    } catch (err) {
-      setStatusNote(err instanceof Error ? err.message : "Could not access camera.");
-    }
-  }
-
-  async function toggleScreenShare() {
-    const next = !screenSharing;
-    try {
-      const stream = await controllerRef.current?.setScreenSharing(next);
-      setScreenSharing(next);
-      if (stream) setLocalDisplayStream(stream);
-    } catch (err) {
-      setScreenSharing(false);
-      if (err instanceof Error && !/cancel|abort|permission/i.test(err.message)) {
-        setStatusNote(err.message);
-      }
-    }
-  }
-
-  async function toggleLowData() {
-    const next = !lowData;
-    await controllerRef.current?.setLowDataMode(next);
-    setLowData(next);
-  }
-
-  function submitChat(e: FormEvent) {
-    e.preventDefault();
-    const sent = controllerRef.current?.sendChatMessage(chatDraft);
-    if (sent) {
-      setMessages((prev) => [...prev, sent]);
-      setChatDraft("");
-    }
-  }
-
-  async function exitCall(endForAll: boolean) {
-    setLeaving(true);
-    await controllerRef.current?.leave(endForAll);
-    onEnded(endForAll ? "Session ended." : "You left the call.");
-  }
-
-  const canEndForAll = role === "mentor" || room.sourceType === "admin_test";
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#0a0f1a] text-white">
-      {/* Top Bar */}
-      <header className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0e1422]/90 px-4 py-2.5 backdrop-blur">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="min-w-0">
-            <p className="truncate font-display text-sm font-bold">{room.title}</p>
-            <p className="truncate text-xs text-white/55">
-              with {counterpart} · {role === "mentor" ? "Mentor" : "Student"}
-            </p>
-          </div>
-          {stats?.safetyCode && (
-            <span
-              title="Compare this code with your counterpart to verify end-to-end DTLS-SRTP encryption"
-              className="hidden items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-300 sm:inline-flex"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              E2EE · <span className="font-mono">{stats.safetyCode}</span>
-            </span>
-          )}
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
+        <div className="min-w-0 flex-1 basis-full sm:basis-0">
+          <p className="truncate text-sm font-bold">{joined.counterpartName}</p>
+          <p className="truncate text-white/50">{joined.title}</p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-bold ${
-              overtime
-                ? "bg-amber-500/20 text-amber-300"
-                : nearEnd
-                  ? "bg-rose-500/20 text-rose-300"
-                  : "bg-white/10 text-white/85"
-            }`}
-          >
-            <Clock className="h-3.5 w-3.5" />
-            {overtime ? `Overtime ${formatClock(remainingSec)}` : formatClock(remainingSec)}
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-bold ${connected && !call.offline ? "bg-emerald-400/20 text-emerald-200" : "bg-amber-300/20 text-amber-200"}`} data-testid="call-status">
+          <span className={`h-2 w-2 rounded-full ${connected && !call.offline ? "bg-emerald-400" : "bg-amber-300"}`} />
+          {call.offline ? "Reconnecting" : connected ? `${joined.counterpartName} is connected` : call.peerPresent ? "Connecting" : "Not joined yet"}
+        </span>
+        <span className="font-mono tabular-nums text-white/70">{clock(now - startedAt.current)}</span>
+        {remaining <= 5 * 60_000 && (
+          <span className="rounded-full bg-amber-300 px-2.5 py-1 font-bold text-black">
+            {remaining > 0 ? `${Math.ceil(remaining / 60_000)} min left` : "Over time"}
           </span>
-
-          <button
-            type="button"
-            onClick={() => setStatsOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-              statsOpen ? "border-sky-400/50 bg-sky-500/20 text-sky-200" : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10"
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">
-              {stats?.turnRelayActive ? "Cloudflare TURN" : "Stats"}
-            </span>
-          </button>
-        </div>
+        )}
+        <button type="button" onClick={() => setSafety((v) => !v)} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-semibold">
+          <ShieldLock className="h-3.5 w-3.5" />
+          E2EE · DTLS-SRTP
+        </button>
+        <button type="button" onClick={() => setHud((v) => !v)} aria-pressed={hud} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-semibold">
+          <Activity className="h-3.5 w-3.5" />
+          Connection info
+        </button>
       </header>
 
-      {/* Stage */}
-      <div className="relative flex-1 overflow-hidden">
-        {/* Remote Video */}
-        <video
-          ref={remoteVideoRef}
-          autoPlay
-          playsInline
-          className={`h-full w-full ${remoteMedia.screenSharing ? "bg-black object-contain" : "object-cover"} ${
-            peerInRoom && remoteHasVideo && !remoteMedia.camOff ? "" : "hidden"
-          }`}
-        />
+      <div className="flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1 overflow-hidden rounded-2xl bg-black">
+          {sharing ? <MediaView stream={call.screen} muted className="h-full w-full object-contain" /> : remoteView(false)}
 
-        {/* Waiting / Audio-only Avatar Stage */}
-        {(!peerInRoom || !remoteHasVideo || remoteMedia.camOff) && (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <div className="grid h-24 w-24 place-items-center rounded-full border border-white/15 bg-white/10 font-display text-3xl font-extrabold">
-              {counterpart.charAt(0).toUpperCase()}
-            </div>
-            <p className="font-display text-xl font-bold">{counterpart}</p>
-            <p className="max-w-sm text-sm text-white/60">
-              {!peerInRoom
-                ? `Waiting for ${counterpart} to join this secure 1:1 room…`
-                : connState === "connected"
-                  ? `${counterpart} has camera off (audio connected)`
-                  : statusNote || "Establishing encrypted peer connection via Cloudflare TURN…"}
-            </p>
-            {connState === "reconnecting" || connState === "error" ? (
-              <button
-                type="button"
-                onClick={() => void controllerRef.current?.triggerIceRestart()}
-                className="mt-2 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-bold text-[#141b2b]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Reconnect via TURN
-              </button>
-            ) : null}
-          </div>
-        )}
-
-        {/* Remote mic muted badge */}
-        {peerInRoom && remoteMedia.micMuted && (
-          <div className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-xs font-semibold text-rose-200 backdrop-blur">
-            <MicOff className="h-3.5 w-3.5" />
-            {counterpart} is muted
-          </div>
-        )}
-
-        {/* Autoplay tap-to-unmute fallback */}
-        {autoplayBlocked && (
           <button
             type="button"
-            onClick={() => {
-              remoteVideoRef.current?.play().then(() => setAutoplayBlocked(false)).catch(() => {});
-            }}
-            className="absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 shadow-lg"
+            onClick={() => setPipLeft((v) => !v)}
+            aria-label="Move preview to the other corner"
+            className={`absolute bottom-3 ${pipLeft ? "left-3" : "right-3"} h-28 w-40 overflow-hidden rounded-2xl border border-white/20 bg-[#1b2234] sm:h-36 sm:w-56`}
           >
-            <Volume2 className="h-4 w-4" />
-            Tap to hear {counterpart}
+            {sharing ? (
+              remoteView(true)
+            ) : call.hasCamera && call.cam && !call.audioOnly && !call.peerFlags?.audioOnly ? (
+              <MediaView stream={media} muted mirror className="h-full w-full object-cover" />
+            ) : (
+              <span className="grid h-full place-items-center text-xs text-white/50">Your camera is off</span>
+            )}
           </button>
-        )}
 
-        {/* Local Picture-in-Picture */}
-        <div className="absolute bottom-4 right-4 z-20 h-32 w-48 overflow-hidden rounded-2xl border border-white/20 bg-[#141b2b] shadow-2xl sm:h-40 sm:w-60">
-          <video
-            ref={localVideoRef}
-            autoPlay
-            playsInline
-            muted
-            className={`h-full w-full object-cover ${screenSharing ? "" : "-scale-x-100"} ${
-              camOff && !screenSharing ? "hidden" : ""
-            }`}
-          />
-          {camOff && !screenSharing && (
-            <div className="flex h-full flex-col items-center justify-center gap-1 text-xs text-white/55">
-              <CameraOff className="h-5 w-5" />
-              <span>You (camera off)</span>
+          {status && (
+            <p role="status" className="absolute left-1/2 top-3 -translate-x-1/2 w-max max-w-[90%] rounded-2xl bg-black/70 px-4 py-2 text-center text-sm font-semibold">
+              {status}
+            </p>
+          )}
+          <div className="absolute left-3 top-3 space-y-2">
+            {call.peerFlags && !call.peerFlags.mic && <p className="flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1.5 text-xs"><MicOff className="h-3.5 w-3.5" /> Muted</p>}
+            {call.peerFlags?.hand && <p className="flex items-center gap-1.5 rounded-full bg-amber-300 px-3 py-1.5 text-xs font-bold text-black"><Hand className="h-3.5 w-3.5" /> Hand raised</p>}
+          </div>
+          {hud && (
+            <div className="absolute right-3 top-3">
+              <DiagnosticsHud stats={call.stats} connection={call.connection} turnAvailable={joined.turnAvailable} forced={joined.forceTurnRelay} />
             </div>
           )}
-          <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold backdrop-blur">
-            {screenSharing ? "Sharing screen" : "You"}
-            {micMuted ? " · Muted" : ""}
-          </span>
+          {safety && (
+            <div className="absolute left-1/2 top-14 w-72 -translate-x-1/2 rounded-2xl bg-white p-4 text-center text-[#141b2b]">
+              <p className="text-xs font-semibold text-black/55">Safety fingerprint</p>
+              <p className="mt-1 font-mono text-2xl font-extrabold tracking-widest" data-testid="safety-code">{call.code ?? "—"}</p>
+              <p className="mt-1 text-xs text-black/60">Read it aloud. If you both see the same code, nobody is sitting in the middle of this call.</p>
+            </div>
+          )}
         </div>
 
-        {/* Diagnostics Overlay */}
-        {statsOpen && (
-          <div className="absolute left-4 top-4 z-30 max-h-[calc(100%-2rem)] overflow-y-auto">
-            <DiagnosticsHud stats={stats} logs={logs} onClose={() => setStatsOpen(false)} />
-          </div>
-        )}
-
-        {/* In-call P2P Chat Drawer */}
         {chatOpen && (
-          <aside className="absolute bottom-0 right-0 top-0 z-30 flex w-full max-w-sm flex-col border-l border-white/10 bg-[#0f1626]/95 backdrop-blur">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-              <div>
-                <p className="text-sm font-bold">In-Call Chat</p>
-                <p className="text-[11px] text-white/50">Encrypted peer-to-peer · cleared on exit</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setChatOpen(false)}
-                className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <aside className="absolute inset-x-0 bottom-20 top-14 z-10 flex flex-col rounded-2xl bg-[#1b2234] p-3 sm:static sm:ml-2 sm:w-80">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-bold">Chat</p>
+              <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chat"><X className="h-4 w-4" /></button>
             </div>
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-              {messages.length === 0 ? (
-                <p className="pt-8 text-center text-xs text-white/45">
-                  Share links, formulas, or quick notes with {counterpart}.
+            <p className="text-[11px] text-white/40">Goes directly between you. Not saved by Edurack.</p>
+            <div className="my-2 min-h-0 flex-1 space-y-2 overflow-y-auto">
+              {call.chat.map((c) => (
+                <p key={c.id} className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${c.mine ? "ml-auto bg-white text-[#141b2b]" : "bg-white/10"}`}>
+                  {c.text.split(/(https?:\/\/\S+)/g).map((part, i) =>
+                    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener" className="underline">{part}</a> : part,
+                  )}
                 </p>
-              ) : (
-                messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs ${
-                      m.senderRole === role ? "ml-auto bg-primary text-primary-foreground" : "bg-white/10 text-white"
-                    }`}
-                  >
-                    <p className="whitespace-pre-wrap break-words leading-relaxed">{m.text}</p>
-                    <p className="mt-1 text-[10px] opacity-65">{m.at}</p>
-                  </div>
-                ))
-              )}
+              ))}
+              <div ref={chatEnd} />
             </div>
-            <form onSubmit={submitChat} className="flex items-center gap-2 border-t border-white/10 p-3">
-              <input
-                value={chatDraft}
-                onChange={(e) => setChatDraft(e.target.value)}
-                placeholder={connState === "connected" ? "Message…" : "Wait for connection…"}
-                disabled={connState !== "connected"}
-                className="flex-1 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs text-white placeholder:text-white/40 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={connState !== "connected" || !chatDraft.trim()}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#141b2b] disabled:opacity-40"
-                aria-label="Send chat message"
-              >
-                <Send className="h-4 w-4" />
-              </button>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (call.sendChat(draft)) setDraft("");
+              }}
+              className="flex gap-2"
+            >
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000} placeholder={call.channelOpen ? "Message, link or formula" : "Available once connected"} aria-label="Chat message" className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2 text-sm outline-none" />
+              <button type="submit" disabled={!call.channelOpen || !draft.trim()} className="rounded-full bg-white px-4 text-sm font-bold text-[#141b2b] disabled:opacity-40">Send</button>
             </form>
           </aside>
         )}
       </div>
 
-      {/* Control Dock */}
-      <footer className="z-20 flex flex-wrap items-center justify-center gap-2.5 border-t border-white/10 bg-[#0e1422]/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <DockButton
-          active={!micMuted}
-          danger={micMuted}
-          onClick={toggleMic}
-          label={micMuted ? "Unmute" : "Mute"}
-          icon={micMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-        />
-        <DockButton
-          active={!camOff}
-          danger={camOff}
-          onClick={toggleCam}
-          label={camOff ? "Start Cam" : "Stop Cam"}
-          icon={camOff ? <CameraOff className="h-5 w-5" /> : <Camera className="h-5 w-5" />}
-        />
-        <DockButton
-          active={screenSharing}
-          onClick={toggleScreenShare}
-          label={screenSharing ? "Stop Share" : "Share Screen"}
-          icon={screenSharing ? <MonitorOff className="h-5 w-5" /> : <MonitorUp className="h-5 w-5" />}
-        />
-        <DockButton
-          active={lowData}
-          onClick={toggleLowData}
-          label={lowData ? "Low Data On" : "Low Data"}
-          icon={<Wifi className="h-5 w-5" />}
-        />
-        <div className="relative">
-          <DockButton
-            active={chatOpen}
-            onClick={() => {
-              setChatOpen((v) => !v);
-              setUnreadCount(0);
-            }}
-            label="Chat"
-            icon={<MessageSquare className="h-5 w-5" />}
-          />
-          {unreadCount > 0 && !chatOpen && (
-            <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
-              {unreadCount}
-            </span>
-          )}
-        </div>
-
-        <button
-          type="button"
-          disabled={leaving}
-          onClick={() => (canEndForAll ? setEndConfirmOpen(true) : void exitCall(false))}
-          className="ml-2 inline-flex h-11 items-center gap-2 rounded-full bg-rose-600 px-5 text-xs font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
-        >
-          <PhoneOff className="h-4 w-4" />
-          <span>{canEndForAll ? "End" : "Leave"}</span>
-        </button>
-      </footer>
-
-      {/* Mentor / Admin End Choice Modal */}
-      {endConfirmOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
-          onClick={() => !leaving && setEndConfirmOpen(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#141b2b] p-6 text-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold">Leave or end session?</h3>
-            <p className="mt-1.5 text-xs text-white/65">
-              You can leave temporarily and rejoin later, or close the room for both participants.
-            </p>
-            <div className="mt-5 space-y-2">
-              <button
-                type="button"
-                disabled={leaving}
-                onClick={() => void exitCall(true)}
-                className="w-full rounded-full bg-rose-600 py-2.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-              >
-                End session for everyone
-              </button>
-              <button
-                type="button"
-                disabled={leaving}
-                onClick={() => void exitCall(false)}
-                className="w-full rounded-full border border-white/20 py-2.5 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50"
-              >
-                Leave call only (keep room open)
-              </button>
-              <button
-                type="button"
-                disabled={leaving}
-                onClick={() => setEndConfirmOpen(false)}
-                className="w-full py-2 text-xs font-semibold text-white/60 hover:text-white"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+      {!call.hasAudio && !call.hasCamera && (
+        <p className="px-3 pt-2 text-center text-xs text-amber-200">This tab has no camera or microphone. Leave, then join again once they work on the preview screen.</p>
       )}
-    </div>
-  );
-}
 
-function DockButton({
-  active,
-  danger = false,
-  onClick,
-  label,
-  icon,
-}: {
-  active?: boolean;
-  danger?: boolean;
-  onClick: () => void;
-  label: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`inline-flex h-11 items-center gap-2 rounded-full border px-4 text-xs font-semibold transition ${
-        danger
-          ? "border-rose-400/50 bg-rose-600/90 text-white hover:bg-rose-600"
-          : active
-            ? "border-white/25 bg-white/15 text-white hover:bg-white/20"
-            : "border-white/15 bg-white/5 text-white/75 hover:bg-white/10"
-      }`}
-    >
-      {icon}
-      <span className="hidden md:inline">{label}</span>
-    </button>
+      <footer className="flex flex-wrap items-center justify-center gap-2 px-3 py-3">
+        <Control label={call.mic ? "Mute" : "Unmute"} active={!call.mic} disabled={!call.hasAudio} onClick={() => call.setMic(!call.mic)}>
+          {call.mic ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+        </Control>
+        <Control label={call.cam ? "Turn camera off" : "Turn camera on"} active={!call.cam} disabled={!call.hasCamera || call.audioOnly} onClick={() => call.setCam(!call.cam)}>
+          {call.cam ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
+        </Control>
+        {canShare && (
+          <Control label={sharing ? "Stop sharing screen" : "Share screen"} active={sharing} onClick={() => void call.toggleShare()}>
+            {sharing ? <ScreenShareOff className="h-5 w-5" /> : <ScreenShare className="h-5 w-5" />}
+          </Control>
+        )}
+        <Control label="Raise hand" active={call.hand} onClick={() => call.setHand(!call.hand)}>
+          <Hand className="h-5 w-5" />
+        </Control>
+        <Control label="Audio only (saves data)" active={call.audioOnly} onClick={() => call.setAudioOnly(!call.audioOnly)}>
+          <LowData className="h-5 w-5" />
+        </Control>
+        <div className="relative">
+          <Control label="Chat" active={chatOpen} onClick={() => setChatOpen((v) => !v)}>
+            <Message className="h-5 w-5" />
+          </Control>
+          {unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1 text-[11px] font-bold">{unread}</span>}
+        </div>
+        <Control label="Leave call" danger onClick={() => void call.leave(false)}>
+          <PhoneOff className="h-5 w-5" />
+        </Control>
+        {canEndForAll && (
+          <button
+            type="button"
+            onClick={() => (confirmEnd ? void call.leave(true) : setConfirmEnd(true))}
+            onBlur={() => setConfirmEnd(false)}
+            className="h-12 rounded-full border border-rose-400/60 px-4 text-sm font-bold text-rose-200"
+          >
+            {confirmEnd ? "Tap again to end for both" : "End for both"}
+          </button>
+        )}
+      </footer>
+      {call.peerFlags?.audioOnly && !call.audioOnly && <p className="pb-2 text-center text-xs text-white/50">{joined.counterpartName} switched to audio only to save data.</p>}
+    </div>
   );
 }

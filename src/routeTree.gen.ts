@@ -51,6 +51,7 @@ import { Route as ApiRazorpayWebhookRouteImport } from './routes/api.razorpay-we
 import { Route as ApiResendWebhookRouteImport } from './routes/api.resend-webhook'
 import { Route as BlogIndexRouteImport } from './routes/blog/index'
 import { Route as BlogSlugRouteImport } from './routes/blog/$slug'
+import { Route as CallRoomCodeRouteImport } from './routes/call.$roomCode'
 import { Route as ChallengeCodeRouteImport } from './routes/challenge.$code'
 import { Route as CronBlogPublishRouteImport } from './routes/cron.blog-publish'
 import { Route as CronCheckoutRemindersRouteImport } from './routes/cron.checkout-reminders'
@@ -329,6 +330,11 @@ const BlogIndexRoute = BlogIndexRouteImport.update({
 const BlogSlugRoute = BlogSlugRouteImport.update({
   id: '/blog/$slug',
   path: '/blog/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CallRoomCodeRoute = CallRoomCodeRouteImport.update({
+  id: '/call/$roomCode',
+  path: '/call/$roomCode',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChallengeCodeRoute = ChallengeCodeRouteImport.update({
@@ -738,6 +744,7 @@ export interface FileRoutesByFullPath {
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/resend-webhook': typeof ApiResendWebhookRoute
   '/blog/$slug': typeof BlogSlugRoute
+  '/call/$roomCode': typeof CallRoomCodeRoute
   '/challenge/$code': typeof ChallengeCodeRoute
   '/cron/blog-publish': typeof CronBlogPublishRoute
   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
@@ -851,6 +858,7 @@ export interface FileRoutesByTo {
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/resend-webhook': typeof ApiResendWebhookRoute
   '/blog/$slug': typeof BlogSlugRoute
+  '/call/$roomCode': typeof CallRoomCodeRoute
   '/challenge/$code': typeof ChallengeCodeRoute
   '/cron/blog-publish': typeof CronBlogPublishRoute
   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
@@ -965,6 +973,7 @@ export interface FileRoutesById {
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/resend-webhook': typeof ApiResendWebhookRoute
   '/blog/$slug': typeof BlogSlugRoute
+  '/call/$roomCode': typeof CallRoomCodeRoute
   '/challenge/$code': typeof ChallengeCodeRoute
   '/cron/blog-publish': typeof CronBlogPublishRoute
   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
@@ -1080,6 +1089,7 @@ export interface FileRouteTypes {
     | '/api/razorpay-webhook'
     | '/api/resend-webhook'
     | '/blog/$slug'
+    | '/call/$roomCode'
     | '/challenge/$code'
     | '/cron/blog-publish'
     | '/cron/checkout-reminders'
@@ -1193,6 +1203,7 @@ export interface FileRouteTypes {
     | '/api/razorpay-webhook'
     | '/api/resend-webhook'
     | '/blog/$slug'
+    | '/call/$roomCode'
     | '/challenge/$code'
     | '/cron/blog-publish'
     | '/cron/checkout-reminders'
@@ -1306,6 +1317,7 @@ export interface FileRouteTypes {
     | '/api/razorpay-webhook'
     | '/api/resend-webhook'
     | '/blog/$slug'
+    | '/call/$roomCode'
     | '/challenge/$code'
     | '/cron/blog-publish'
     | '/cron/checkout-reminders'
@@ -1420,6 +1432,7 @@ export interface RootRouteChildren {
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiResendWebhookRoute: typeof ApiResendWebhookRoute
   BlogSlugRoute: typeof BlogSlugRoute
+  CallRoomCodeRoute: typeof CallRoomCodeRoute
   ChallengeCodeRoute: typeof ChallengeCodeRoute
   CronBlogPublishRoute: typeof CronBlogPublishRoute
   CronCheckoutRemindersRoute: typeof CronCheckoutRemindersRoute
@@ -1785,6 +1798,13 @@ declare module '@tanstack/react-router' {
       path: '/blog/$slug'
       fullPath: '/blog/$slug'
       preLoaderRoute: typeof BlogSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/call/$roomCode': {
+      id: '/call/$roomCode'
+      path: '/call/$roomCode'
+      fullPath: '/call/$roomCode'
+      preLoaderRoute: typeof CallRoomCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/challenge/$code': {
@@ -2326,6 +2346,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiResendWebhookRoute: ApiResendWebhookRoute,
   BlogSlugRoute: BlogSlugRoute,
+  CallRoomCodeRoute: CallRoomCodeRoute,
   ChallengeCodeRoute: ChallengeCodeRoute,
   CronBlogPublishRoute: CronBlogPublishRoute,
   CronCheckoutRemindersRoute: CronCheckoutRemindersRoute,

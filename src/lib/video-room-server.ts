@@ -1,304 +1,171 @@
-// Server-only room lifecycle, HMAC token signing/verification, Cloudflare TURN
-// integration, and booking/batch provisioning helpers.
+// SERVER-ONLY. Video rooms: storage, provisioning, and the session each room belongs to.
+// Import this with `await import(...)` inside server handlers.
+import type { Pool } from "pg";
+import { databaseOptions } from "@/lib/content-db";
+import { supabase } from "@/lib/supabase";
 import { getDb } from "@/lib/mongo";
 import { SITE_URL } from "@/lib/seo";
 import { slotEnd, slotStart } from "@/lib/session-time";
-import { supabase } from "@/lib/supabase";
-import { isMissingVideoSchemaError, videoDb } from "@/lib/video-db";
-import {
-  ADMIN_TEST_TOKEN_TTL_MS,
-  ROOM_TICKET_TTL_MS,
-  buildCallUrl,
-  fetchCloudflareTurnServers,
-  type AdminTestTokenPayload,
-  type CallRole,
-  type RoomSourceType,
-  type RoomTicketPayload,
-  type VideoRoomRecord,
-} from "@/lib/video-room-core";
-import { signVideoToken, verifyVideoToken } from "@/lib/video-token";
+import { parseScheduledAt, videoSecret, type CallSchedule, type CallSourceType } from "@/lib/video-room-core";
+import { turnConfigured } from "@/lib/video-turn";
 
-export { signVideoToken, verifyVideoToken };
-
-export function rowToVideoRoom(row: any): VideoRoomRecord {
-  return {
-    id: row.id,
-    roomCode: row.room_code,
-    sourceType: row.source_type as RoomSourceType,
-    bookingId: row.booking_id ?? null,
-    batchSessionId: row.batch_session_id ?? null,
-    batchId: row.batch_id ?? null,
-    mentorId: row.mentor_id ?? null,
-    studentUid: row.student_uid ?? null,
-    createdByAdminUid: row.created_by_admin_uid ?? null,
-    title: row.title,
-    mentorName: row.mentor_name ?? "Mentor",
-    studentName: row.student_name ?? "Student",
-    durationMinutes: Number(row.duration_minutes ?? 30),
-    scheduledStartAt: new Date(row.scheduled_start_at).toISOString(),
-    scheduledEndAt: new Date(row.scheduled_end_at).toISOString(),
-    status: row.status,
-    forceTurnRelay: Boolean(row.force_turn_relay),
-    mentorGeneration: Number(row.mentor_generation ?? 0),
-    studentGeneration: Number(row.student_generation ?? 0),
-    mentorJoinedAt: row.mentor_joined_at ? new Date(row.mentor_joined_at).toISOString() : null,
-    studentJoinedAt: row.student_joined_at ? new Date(row.student_joined_at).toISOString() : null,
-    endedAt: row.ended_at ? new Date(row.ended_at).toISOString() : null,
-    endedBy: row.ended_by ?? null,
-    createdAt: new Date(row.created_at).toISOString(),
-  };
-}
-
-export async function mintRoomTicket(params: {
-  room: VideoRoomRecord;
-  role: CallRole;
-  generation: number;
-}): Promise<string> {
-  const payload: RoomTicketPayload = {
-    v: 1,
-    typ: "room_ticket",
-    roomId: params.room.id,
-    roomCode: params.room.roomCode,
-    role: params.role,
-    generation: params.generation,
-    sourceType: params.room.sourceType,
-    exp: Date.now() + ROOM_TICKET_TTL_MS,
-  };
-  return signVideoToken(payload);
-}
-
-export async function mintAdminTestToken(params: {
-  room: VideoRoomRecord;
-  role: CallRole;
-  adminUid: string;
-}): Promise<string> {
-  const payload: AdminTestTokenPayload = {
-    v: 1,
-    typ: "admin_test",
-    roomId: params.room.id,
-    roomCode: params.room.roomCode,
-    role: params.role,
-    adminUid: params.adminUid,
-    exp: Date.now() + ADMIN_TEST_TOKEN_TTL_MS,
-  };
-  return signVideoToken(payload);
-}
-
-export function getCloudflareTurnCredentialsFromEnv(): { keyId: string; apiToken: string } {
-  const keyId = process.env.CLOUDFLARE_TURN_KEY_ID ?? "";
-  const apiToken = process.env.CLOUDFLARE_TURN_API_TOKEN ?? "";
-  if (!keyId.trim() || !apiToken.trim()) {
-    throw new Error("Cloudflare TURN is not configured. Set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN on the server.");
-  }
-  return { keyId: keyId.trim(), apiToken: apiToken.trim() };
-}
-
-export async function generateTurnIceServersForRoom(room: VideoRoomRecord) {
-  const { keyId, apiToken } = getCloudflareTurnCredentialsFromEnv();
-  const remainingSec = Math.max(
-    600,
-    Math.round((new Date(room.scheduledEndAt).getTime() - Date.now()) / 1000) + 3600,
-  );
-  return fetchCloudflareTurnServers({
-    keyId,
-    apiToken,
-    customIdentifier: `edurack_${room.id}`,
-    ttlSeconds: Math.min(28_800, remainingSec),
-  });
-}
-
-async function randomRoomId(): Promise<string> {
-  const { randomBytes } = await import("node:crypto");
-  return randomBytes(12).toString("hex");
-}
-
-async function randomRoomCode(): Promise<string> {
-  const { randomBytes } = await import("node:crypto");
-  return randomBytes(16).toString("base64url");
-}
-
-export function formatVideoSchemaError(err: unknown): Error {
-  if (isMissingVideoSchemaError(err)) {
-    return new Error(
-      "Video call tables aren't initialized in Supabase yet. Open Admin → Video Call Lab and run Initialize Schema (or apply supabase/migrations/20261226000000_edurack_video_calls.sql).",
-    );
-  }
-  return err instanceof Error ? err : new Error("Video room database error.");
-}
-
-/**
- * Ensures an isolated Edurack 1:1 video room exists for a Supabase open-slot booking
- * and stores its internal `/call/:roomCode` link in `mentor_session_bookings.meeting_link`.
- */
-export async function provisionBookingVideoRoom(params: {
-  bookingId: string;
-  mentorId: string;
-  studentUid: string;
+export type RoomRow = {
+  id: string;
+  room_code: string;
+  source_type: CallSourceType;
+  booking_id: string | null;
+  batch_session_id: string | null;
   title: string;
+  duration_minutes: number;
+  scheduled_start_at: Date;
+  scheduled_end_at: Date;
+  status: "scheduled" | "live" | "ended" | "cancelled";
+  mentor_generation: number;
+  student_generation: number;
+  mentor_seen_at: Date | null;
+  student_seen_at: Date | null;
+  mentor_joined_at: Date | null;
+  student_joined_at: Date | null;
+  force_turn_relay: boolean;
+  created_at: Date;
+};
+
+let pool: Promise<Pool> | undefined;
+
+/** Its own small pool: calls must not depend on the content migration being sealed (edurack_content.cutover). */
+function videoPool(): Promise<Pool> {
+  return (pool ??= (async () => {
+    const { Pool } = await import("pg");
+    const p = new Pool({ ...(await databaseOptions()), application_name: "edurack-video" });
+    p.on("error", () => console.error("[video-db] idle connection failed"));
+    return p;
+  })().catch((e) => {
+    pool = undefined;
+    throw e;
+  }));
+}
+
+export async function query<T = Record<string, any>>(sql: string, args: unknown[] = []): Promise<T[]> {
+  return (await (await videoPool()).query(sql, args)).rows as T[];
+}
+
+export const callUrl = (roomCode: string) => `${SITE_URL}/call/${roomCode}`;
+
+export async function newRoomCode() {
+  return (await import("node:crypto")).randomBytes(16).toString("base64url");
+}
+
+/** New bookings get an Edurack room only once both Cloudflare and the room secret are set up. */
+export function autoProvisionEnabled(): boolean {
+  if (process.env.VIDEO_AUTO_PROVISION === "off" || !turnConfigured()) return false;
+  try {
+    videoSecret();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function findRoomByCode(roomCode: string): Promise<RoomRow | null> {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(roomCode)) return null;
+  return (await query<RoomRow>("select * from edurack_video.rooms where room_code = $1", [roomCode]))[0] ?? null;
+}
+
+/** Idempotent: one room per booking or batch session. */
+async function ensureRoom(column: "booking_id" | "batch_session_id", value: string, sourceType: CallSourceType): Promise<string> {
+  const rows = await query<{ room_code: string }>(
+    `insert into edurack_video.rooms (room_code, source_type, ${column}) values ($1, $2, $3)
+     on conflict (${column}) where ${column} is not null do update set ${column} = excluded.${column}
+     returning room_code`,
+    [await newRoomCode(), sourceType, value],
+  );
+  return rows[0].room_code;
+}
+
+export async function ensureBookingVideoRoom(bookingId: string): Promise<string> {
+  return callUrl(await ensureRoom("booking_id", bookingId, "booking"));
+}
+
+export async function ensureBatchOneOnOneVideoRoom(sessionId: string): Promise<string> {
+  return callUrl(await ensureRoom("batch_session_id", sessionId, "batch_one_on_one"));
+}
+
+/** Gives a booking a fresh link; the old one stops working. */
+export async function regenerateBookingVideoRoom(bookingId: string): Promise<string> {
+  const rows = await query<{ room_code: string }>(
+    "update edurack_video.rooms set room_code = $1 where booking_id = $2 returning room_code",
+    [await newRoomCode(), bookingId],
+  );
+  return rows[0] ? callUrl(rows[0].room_code) : ensureBookingVideoRoom(bookingId);
+}
+
+export type CallSource = CallSchedule & {
+  title: string;
+  mentorId: string | null;
+  studentUid: string | null;
   mentorName: string;
   studentName: string;
-  sessionDate: string;
-  startTime: string;
-  durationMinutes: number;
-  overwriteMeetingLink?: boolean;
-}): Promise<{ room: VideoRoomRecord; meetingLink: string }> {
-  try {
-    const db = await videoDb();
-    const existingRes = await db.query("select * from edurack_video.rooms where booking_id = $1 limit 1", [params.bookingId]);
-    let room: VideoRoomRecord;
+};
 
-    if (existingRes.rows[0] && existingRes.rows[0].status !== "cancelled") {
-      room = rowToVideoRoom(existingRes.rows[0]);
-    } else {
-      const id = await randomRoomId();
-      const roomCode = await randomRoomCode();
-      const startAt = slotStart(params.sessionDate, params.startTime);
-      const endAt = slotEnd(params.sessionDate, params.startTime, params.durationMinutes);
-      const insertRes = await db.query(
-        `insert into edurack_video.rooms
-           (id, room_code, source_type, booking_id, mentor_id, student_uid, title, mentor_name, student_name, duration_minutes, scheduled_start_at, scheduled_end_at, status)
-         values ($1, $2, 'booking', $3, $4, $5, $6, $7, $8, $9, $10, $11, 'scheduled')
-         on conflict (booking_id) where booking_id is not null
-         do update set updated_at = now()
-         returning *`,
-        [
-          id,
-          roomCode,
-          params.bookingId,
-          params.mentorId,
-          params.studentUid,
-          params.title,
-          params.mentorName || "Mentor",
-          params.studentName || "Student",
-          params.durationMinutes,
-          startAt.toISOString(),
-          endAt.toISOString(),
-        ],
-      );
-      room = rowToVideoRoom(insertRes.rows[0]);
-    }
-
-    const meetingLink = buildCallUrl(SITE_URL, room.roomCode);
-    if (params.overwriteMeetingLink) {
-      await supabase
-        .from("mentor_session_bookings")
-        .update({ meeting_link: meetingLink })
-        .eq("id", params.bookingId);
-    } else {
-      await supabase
-        .from("mentor_session_bookings")
-        .update({ meeting_link: meetingLink })
-        .eq("id", params.bookingId)
-        .is("meeting_link", null);
-    }
-
-    return { room, meetingLink };
-  } catch (err) {
-    throw formatVideoSchemaError(err);
-  }
+async function mentorName(mentorId: string): Promise<string> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(mentorId)) return "Mentor";
+  const m = await (await getDb()).collection("mentors").findOne({ _id: new ObjectId(mentorId) }, { projection: { name: 1 } });
+  return (m?.name as string) || "Mentor";
 }
 
-/**
- * Ensures an Edurack 1:1 video room exists for a MongoDB batch `OneOnOne` session.
- */
-export async function provisionBatchOneOnOneVideoRoom(params: {
-  batchSessionId: string;
-  batchId: string;
-  mentorId: string;
-  studentUid: string;
-  scheduledAtIso: string;
-  durationMinutes: number;
-  title?: string;
-}): Promise<{ room: VideoRoomRecord; meetingLink: string }> {
-  try {
-    const db = await videoDb();
-    const existingRes = await db.query(
-      "select * from edurack_video.rooms where batch_session_id = $1 limit 1",
-      [params.batchSessionId],
-    );
-    let room: VideoRoomRecord;
-
-    if (existingRes.rows[0] && existingRes.rows[0].status !== "cancelled") {
-      room = rowToVideoRoom(existingRes.rows[0]);
-    } else {
-      const mongo = await getDb();
-      const { ObjectId } = await import("mongodb");
-      const [mentorDoc, studentDoc, batchDoc] = await Promise.all([
-        ObjectId.isValid(params.mentorId)
-          ? mongo.collection("mentors").findOne({ _id: new ObjectId(params.mentorId) }, { projection: { name: 1 } })
-          : null,
-        mongo.collection("profiles").findOne({ uid: params.studentUid }, { projection: { fullName: 1 } }),
-        ObjectId.isValid(params.batchId)
-          ? mongo.collection("mentorshipBatches").findOne({ _id: new ObjectId(params.batchId) }, { projection: { name: 1 } })
-          : null,
-      ]);
-
-      const startAt = new Date(params.scheduledAtIso);
-      const validStart = Number.isNaN(startAt.getTime()) ? new Date() : startAt;
-      const endAt = new Date(validStart.getTime() + params.durationMinutes * 60_000);
-      const id = await randomRoomId();
-      const roomCode = await randomRoomCode();
-      const title = params.title?.trim() || `${(batchDoc?.name as string) ?? "Mentorship"} · 1:1 Session`;
-
-      const insertRes = await db.query(
-        `insert into edurack_video.rooms
-           (id, room_code, source_type, batch_session_id, batch_id, mentor_id, student_uid, title, mentor_name, student_name, duration_minutes, scheduled_start_at, scheduled_end_at, status)
-         values ($1, $2, 'batch_one_on_one', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled')
-         on conflict (batch_session_id) where batch_session_id is not null
-         do update set updated_at = now()
-         returning *`,
-        [
-          id,
-          roomCode,
-          params.batchSessionId,
-          params.batchId,
-          params.mentorId,
-          params.studentUid,
-          title,
-          (mentorDoc?.name as string) ?? "Mentor",
-          (studentDoc?.fullName as string) ?? "Student",
-          params.durationMinutes,
-          validStart.toISOString(),
-          endAt.toISOString(),
-        ],
-      );
-      room = rowToVideoRoom(insertRes.rows[0]);
-    }
-
-    return { room, meetingLink: buildCallUrl(SITE_URL, room.roomCode) };
-  } catch (err) {
-    throw formatVideoSchemaError(err);
+/** The live booking or batch session is the authority on who and when; the room row only holds the link. */
+export async function loadCallSource(room: RoomRow): Promise<CallSource> {
+  if (room.source_type === "booking") {
+    const { data: b, error } = await supabase
+      .from("mentor_session_bookings")
+      .select("*, mentor_session_offerings(title)")
+      .eq("id", room.booking_id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!b) throw new Error("This booking no longer exists.");
+    return {
+      sourceType: "booking",
+      startAt: slotStart(b.session_date, b.start_time),
+      endAt: slotEnd(b.session_date, b.start_time, b.duration_minutes),
+      sourceStatus: b.status,
+      title: b.mentor_session_offerings?.title ?? "1:1 mentor session",
+      mentorId: b.mentor_id,
+      studentUid: b.student_uid,
+      mentorName: await mentorName(b.mentor_id),
+      studentName: b.student_name || "Student",
+    };
   }
-}
 
-export async function cancelVideoRoomsForBookings(bookingIds: string[]): Promise<void> {
-  if (bookingIds.length === 0) return;
-  try {
-    const db = await videoDb();
-    await db.query(
-      `update edurack_video.rooms set status = 'cancelled', updated_at = now()
-       where booking_id = any($1) and status in ('scheduled', 'live')`,
-      [bookingIds],
-    );
-  } catch (err) {
-    // Non-fatal so cancellation & Razorpay refunds never fail if video schema isn't ready yet.
-    if (!isMissingVideoSchemaError(err)) {
-      console.error("[cancelVideoRoomsForBookings] failed:", err);
-    }
+  if (room.source_type === "batch_one_on_one") {
+    const { ObjectId } = await import("mongodb");
+    const db = await getDb();
+    const s = await db.collection("mentorshipSessions").findOne({ _id: new ObjectId(room.batch_session_id as string), track: "OneOnOne" });
+    if (!s) throw new Error("This session no longer exists.");
+    const profile = await db.collection("profiles").findOne({ uid: s.studentUid }, { projection: { fullName: 1 } });
+    const startAt = parseScheduledAt(s.scheduledAt as string);
+    return {
+      sourceType: "batch_one_on_one",
+      startAt,
+      endAt: new Date(startAt.getTime() + Number(s.durationMinutes || 30) * 60_000),
+      sourceStatus: s.status as string,
+      title: "1:1 mentorship",
+      mentorId: s.mentorId as string,
+      studentUid: s.studentUid as string,
+      mentorName: await mentorName(s.mentorId as string),
+      studentName: (profile?.fullName as string) || "Student",
+    };
   }
-}
 
-export async function cancelVideoRoomForBatchSession(batchSessionId: string): Promise<void> {
-  try {
-    const db = await videoDb();
-    await db.query(
-      `update edurack_video.rooms set status = 'cancelled', updated_at = now()
-       where batch_session_id = $1 and status in ('scheduled', 'live')`,
-      [batchSessionId],
-    );
-  } catch (err) {
-    if (!isMissingVideoSchemaError(err)) {
-      console.error("[cancelVideoRoomForBatchSession] failed:", err);
-    }
-  }
+  return {
+    sourceType: "admin_test",
+    startAt: new Date(room.scheduled_start_at),
+    endAt: new Date(room.scheduled_end_at),
+    sourceStatus: null,
+    title: room.title,
+    mentorId: null,
+    studentUid: null,
+    mentorName: "Test mentor",
+    studentName: "Test student",
+  };
 }
