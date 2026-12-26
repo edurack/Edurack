@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth-context";
 import { listMyBookedSessions, cancelMyBooking } from "@/server-functions/student-sessions";
 import { AppHeader } from "@/components/app-header";
 import { MentorAvatar, PhasePill, priceLabel } from "@/components/sessions/session-ui";
+import { extractCallRoomCode } from "@/lib/video-room-core";
 import { SITE_URL } from "@/lib/seo";
 import {
   buildIcs,
@@ -298,10 +299,20 @@ function NextUp({ item, now, onCancel }: { item: { b: Booking; phase: SessionPha
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {canJoin ? (
-          <a href={b.link as string} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
-            <Video className="h-4 w-4" />
-            Join session
-          </a>
+          (() => {
+            const roomCode = extractCallRoomCode(b.link);
+            return roomCode ? (
+              <Link to="/call/$roomCode" params={{ roomCode }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
+                <Video className="h-4 w-4" />
+                Join Edurack 1:1 call
+              </Link>
+            ) : (
+              <a href={b.link as string} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
+                <Video className="h-4 w-4" />
+                Join session
+              </a>
+            );
+          })()
         ) : b.link ? (
           <span className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-5 text-sm font-semibold text-white/80">Join link opens 15 min before</span>
         ) : (
@@ -354,10 +365,20 @@ function SessionRow({ b, phase, now, onCancel }: { b: Booking; phase: SessionPha
         {active ? (
           <>
             {canJoin ? (
-              <a href={b.link as string} target="_blank" rel="noreferrer" className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
-                <Video className="h-4 w-4" />
-                Join
-              </a>
+              (() => {
+                const roomCode = extractCallRoomCode(b.link);
+                return roomCode ? (
+                  <Link to="/call/$roomCode" params={{ roomCode }} className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
+                    <Video className="h-4 w-4" />
+                    Join 1:1 call
+                  </Link>
+                ) : (
+                  <a href={b.link as string} target="_blank" rel="noreferrer" className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
+                    <Video className="h-4 w-4" />
+                    Join
+                  </a>
+                );
+              })()
             ) : (
               <span className="text-xs text-muted-foreground">{b.link ? "Join link opens 15 min before" : "Mentor will add the meeting link"}</span>
             )}

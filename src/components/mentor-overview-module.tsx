@@ -6,6 +6,8 @@
 // independently, so a slow or failing earnings query no longer blanks the
 // whole page (the old version showed a spinner forever if any call threw).
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { extractCallRoomCode } from "@/lib/video-room-core";
 import {
   IconCalendarClock as CalendarClock,
   IconMessageCircle as MessageSquare,
@@ -563,17 +565,29 @@ function Hero({
                 </div>
               </div>
               <div className="mt-6 flex flex-wrap gap-2">
-                {next.meetingLink && (
-                  <a
-                    href={next.meetingLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#141b2b] transition-colors hover:bg-white/90"
-                  >
-                    <Video className="h-4 w-4" />
-                    Join session
-                  </a>
-                )}
+                {next.meetingLink && (() => {
+                  const roomCode = extractCallRoomCode(next.meetingLink);
+                  return roomCode ? (
+                    <Link
+                      to="/call/$roomCode"
+                      params={{ roomCode }}
+                      className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#141b2b] transition-colors hover:bg-white/90"
+                    >
+                      <Video className="h-4 w-4" />
+                      Join Edurack 1:1 call
+                    </Link>
+                  ) : (
+                    <a
+                      href={next.meetingLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#141b2b] transition-colors hover:bg-white/90"
+                    >
+                      <Video className="h-4 w-4" />
+                      Join session
+                    </a>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => onNavigate("scheduler")}
@@ -676,16 +690,27 @@ function Agenda({ sessions, now }: { sessions: SessionRow[]; now: number }) {
                       {s.durationMinutes ? ` · ${s.durationMinutes} min` : ""}
                     </span>
                   </span>
-                  {s.meetingLink && (
-                    <a
-                      href={s.meetingLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="clay-btn-ghost shrink-0 px-3.5 py-1.5 text-xs text-foreground/75"
-                    >
-                      Join
-                    </a>
-                  )}
+                  {s.meetingLink && (() => {
+                    const roomCode = extractCallRoomCode(s.meetingLink);
+                    return roomCode ? (
+                      <Link
+                        to="/call/$roomCode"
+                        params={{ roomCode }}
+                        className="clay-btn-ghost shrink-0 px-3.5 py-1.5 text-xs text-primary"
+                      >
+                        Join 1:1
+                      </Link>
+                    ) : (
+                      <a
+                        href={s.meetingLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="clay-btn-ghost shrink-0 px-3.5 py-1.5 text-xs text-foreground/75"
+                      >
+                        Join
+                      </a>
+                    );
+                  })()}
                 </li>
               );
             })}

@@ -7,6 +7,7 @@ import { IconLoader2 as Loader2, IconLayoutDashboard as LayoutDashboard, IconCli
 import { FolderOpen, Unlock, PhoneCall, BarChart3, Link2, Radio } from "lucide-react"; // TODO: no Tabler mapping found yet
 import { useAuth } from "@/lib/auth-context";
 import { AppHeader } from "@/components/app-header";
+import { extractCallRoomCode } from "@/lib/video-room-core";
 import { ClayStarRating } from "@/components/clay-star-rating";
 import { VideoPlayer } from "@/components/clay-video-player";
 import {
@@ -1498,18 +1499,31 @@ function SessionsTab({
                       <PlayCircle className="h-4 w-4" />
                       {primaryLabel}
                     </button>
-                  ) : (
-                    <a
-                      href={s.meetingLink ?? "#"}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white"
-                      style={{ background: accent.deep }}
-                    >
-                      <Link2 className="h-4 w-4" />
-                      {primaryLabel}
-                    </a>
-                  ))}
+                  ) : (() => {
+                    const roomCode = extractCallRoomCode(s.meetingLink);
+                    return roomCode ? (
+                      <Link
+                        to="/call/$roomCode"
+                        params={{ roomCode }}
+                        className="flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white"
+                        style={{ background: accent.deep }}
+                      >
+                        <Video className="h-4 w-4" />
+                        {primaryLabel}
+                      </Link>
+                    ) : (
+                      <a
+                        href={s.meetingLink ?? "#"}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white"
+                        style={{ background: accent.deep }}
+                      >
+                        <Link2 className="h-4 w-4" />
+                        {primaryLabel}
+                      </a>
+                    );
+                  })())}
 
                 {user && (
                   <SessionKebabMenu

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { IconLoader2 as Loader2, IconUsersGroup as Users2, IconVideo as Video, IconPlayerPlayFilled as PlayCircle, IconCalendarClock as CalendarClock, IconMessageCircle as MessageSquare, IconEye as Eye, IconCircleCheck as CheckCircle2, IconCircleX as XCircle, IconPlus as Plus, IconX as X, IconSend as Send } from "@tabler/icons-react";
+import { Link } from "@tanstack/react-router";
+import { IconLoader2 as Loader2, IconUsersGroup as Users2, IconVideo as Video, IconPlayerPlayFilled as PlayCircle, IconCalendarClock as CalendarClock, IconMessageCircle as MessageSquare, IconEye as Eye, IconCircleCheck as CheckCircle2, IconCircleX as XCircle, IconPlus as Plus, IconX as X, IconSend as Send, IconShieldCheck as ShieldCheck } from "@tabler/icons-react";
 import { EyeOff, Link2 } from "lucide-react"; // TODO: no Tabler mapping found yet
+import { extractCallRoomCode } from "@/lib/video-room-core";
 import type { MentorshipSession, LectureComment } from "@/lib/admin-types";
 import {
   listMyAssignedBatches,
@@ -138,6 +140,7 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
   const [studentUid, setStudentUid] = useState("");
   const [usage, setUsage] = useState<{ sessionsUsed: number; sessionsRemaining: number } | null>(null);
   const [durationMinutes, setDurationMinutes] = useState("30");
+  const [useEdurackVideo, setUseEdurackVideo] = useState(true);
   const [meetingLink, setMeetingLink] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [sessions, setSessions] = useState<MentorshipSession[] | null>(null);
@@ -213,7 +216,7 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
     if (!studentUid) return setError("Select a student.");
     const minutes = Number(durationMinutes);
     if (!minutes || minutes <= 0 || minutes > 180) return setError("Duration must be between 1 and 180 minutes.");
-    if (!meetingLink.trim()) return setError("Provide a meeting link.");
+    if (!useEdurackVideo && !meetingLink.trim()) return setError("Provide a meeting link.");
     if (!scheduledAt) return setError("Set a scheduled date/time.");
     if (usage && usage.sessionsRemaining <= 0) {
       return setError("This student has used all 20 allotted 1:1 sessions in this batch.");
@@ -224,7 +227,15 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
       await createMentorshipSession({
         data: {
           token: mentorToken,
-          session: { batchId, track: "OneOnOne", studentUid, durationMinutes: minutes, meetingLink: meetingLink.trim(), scheduledAt },
+          session: {
+            batchId,
+            track: "OneOnOne",
+            studentUid,
+            durationMinutes: minutes,
+            useEdurackVideo,
+            ...(useEdurackVideo ? {} : { meetingLink: meetingLink.trim() }),
+            scheduledAt,
+          },
         },
       });
       setMeetingLink(defaultLink ?? "");
@@ -308,70 +319,92 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
                 </ClayField>
               </div>
 
-              <ClayField label="Meeting link">
-                <div className="relative">
-                  <Link2 className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground/30" />
-                  <input
-                    value={meetingLink}
-                    onChange={(e) => setMeetingLink(e.target.value)}
-                    placeholder="https://meet.google.com/…"
-                    className={inputClass + " pl-10"}
-                  />
-                </div>
-                {defaultLink && meetingLink === defaultLink && (
-                  <p className="mt-1 text-[11px] text-foreground/40">Using your default 1:1 link — every new session starts with this.</p>
-                )}
-              </ClayField>
+              <label className="clay-inset flex cursor-pointer items-start gap-3 rounded-2xl px-4 py-3">
+                <input
+                  type="checkbox"
+                  checked={useEdurackVideo}
+                  onChange={(e) => setUseEdurackVideo(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded accent-primary"
+                />
+                <span className="text-xs leading-relaxed text-foreground/80">
+                  <strong className="inline-flex items-center gap-1 text-foreground">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                    Use Edurack Encrypted 1:1 Video Room
+                  </strong>
+                  <span className="block text-foreground/55">
+                    Auto-creates a private Cloudflare TURN call room inside Edurack — no Google Meet link needed.
+                  </span>
+                </span>
+              </label>
 
-              <div className="clay-inset rounded-2xl px-4 py-3">
-                {editingDefaultLink ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      value={defaultLinkDraft}
-                      onChange={(e) => setDefaultLinkDraft(e.target.value)}
-                      placeholder="Your standing meeting-room link"
-                      className={inputClass + " flex-1"}
-                    />
-                    <button
-                      type="button"
-                      onClick={saveDefaultLink}
-                      disabled={savingDefaultLink}
-                      className="clay-btn shrink-0 rounded-full px-3 py-2 text-xs font-semibold disabled:opacity-50"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingDefaultLink(false)}
-                      className="shrink-0 text-xs font-medium text-foreground/40 hover:text-foreground/70"
-                    >
-                      Cancel
-                    </button>
+              {!useEdurackVideo && (
+                <>
+                  <ClayField label="Meeting link">
+                    <div className="relative">
+                      <Link2 className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground/30" />
+                      <input
+                        value={meetingLink}
+                        onChange={(e) => setMeetingLink(e.target.value)}
+                        placeholder="https://meet.google.com/…"
+                        className={inputClass + " pl-10"}
+                      />
+                    </div>
+                    {defaultLink && meetingLink === defaultLink && (
+                      <p className="mt-1 text-[11px] text-foreground/40">Using your default 1:1 link — every new session starts with this.</p>
+                    )}
+                  </ClayField>
+
+                  <div className="clay-inset rounded-2xl px-4 py-3">
+                    {editingDefaultLink ? (
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={defaultLinkDraft}
+                          onChange={(e) => setDefaultLinkDraft(e.target.value)}
+                          placeholder="Your standing meeting-room link"
+                          className={inputClass + " flex-1"}
+                        />
+                        <button
+                          type="button"
+                          onClick={saveDefaultLink}
+                          disabled={savingDefaultLink}
+                          className="clay-btn shrink-0 rounded-full px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDefaultLink(false)}
+                          className="shrink-0 text-xs font-medium text-foreground/40 hover:text-foreground/70"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-foreground/60">
+                          {defaultLink ? (
+                            <>
+                              Default 1:1 link: <span className="font-semibold text-foreground/80">{defaultLink}</span>
+                            </>
+                          ) : (
+                            "No default 1:1 link set yet — save one so you don't retype it for every student."
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDefaultLinkDraft(defaultLink ?? "");
+                            setEditingDefaultLink(true);
+                          }}
+                          className="shrink-0 text-xs font-semibold text-[var(--sky-deep)] hover:underline"
+                        >
+                          {defaultLink ? "Change" : "Set one"}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs text-foreground/60">
-                      {defaultLink ? (
-                        <>
-                          Default 1:1 link: <span className="font-semibold text-foreground/80">{defaultLink}</span>
-                        </>
-                      ) : (
-                        "No default 1:1 link set yet — save one so you don't retype it for every student."
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDefaultLinkDraft(defaultLink ?? "");
-                        setEditingDefaultLink(true);
-                      }}
-                      className="shrink-0 text-xs font-semibold text-[var(--sky-deep)] hover:underline"
-                    >
-                      {defaultLink ? "Change" : "Set one"}
-                    </button>
-                  </div>
-                )}
-              </div>
+                </>
+              )}
 
               {error && <ErrorBanner message={error} />}
 
@@ -719,11 +752,23 @@ function SessionList({
                   {new Date(s.scheduledAt).toLocaleString()}
                   {s.durationMinutes ? ` · ${s.durationMinutes} min` : ""}
                 </p>
-                {s.meetingLink && (
-                  <a href={s.meetingLink} target="_blank" rel="noreferrer" className="truncate text-xs text-[var(--sky-deep)] hover:underline">
-                    {s.meetingLink}
-                  </a>
-                )}
+                {s.meetingLink && (() => {
+                  const roomCode = extractCallRoomCode(s.meetingLink);
+                  return roomCode ? (
+                    <Link
+                      to="/call/$roomCode"
+                      params={{ roomCode }}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                    >
+                      <Video className="h-3.5 w-3.5" />
+                      Join Edurack 1:1 Call
+                    </Link>
+                  ) : (
+                    <a href={s.meetingLink} target="_blank" rel="noreferrer" className="truncate text-xs text-[var(--sky-deep)] hover:underline">
+                      {s.meetingLink}
+                    </a>
+                  );
+                })()}
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <span

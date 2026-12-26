@@ -192,6 +192,30 @@ export async function createSessionBookingRecord(params: {
   }
 
   const mentorInfo = await lookupMentorPublicInfo(offering.mentor_id);
+
+  // Auto-provision an isolated Edurack 1:1 WebRTC/Cloudflare TURN video room
+  // for every 1:1 booking. Best-effort so video schema issues never fail paid checkout.
+  let autoMeetingLink: string | null = null;
+  if (Number(offering.capacity ?? 1) <= 1) {
+    try {
+      const { provisionBookingVideoRoom } = await import("@/lib/video-room-server");
+      const provisioned = await provisionBookingVideoRoom({
+        bookingId: booking.id as string,
+        mentorId: offering.mentor_id as string,
+        studentUid: params.studentUid,
+        title: offering.title as string,
+        mentorName: mentorInfo?.name ?? "Mentor",
+        studentName: params.studentName,
+        sessionDate: params.date,
+        startTime: params.startTime,
+        durationMinutes: Number(offering.duration_minutes ?? 30),
+      });
+      autoMeetingLink = provisioned.meetingLink;
+    } catch (err) {
+      console.error(`[createSessionBookingRecord] video room auto-provision failed for booking=${booking.id}:`, err);
+    }
+  }
+
   // The two emails are independent and best-effort — send them concurrently so
   // the student isn't waiting on two mail round trips back to back.
   await Promise.all([
@@ -207,6 +231,7 @@ export async function createSessionBookingRecord(params: {
             title: offering.title,
             date: params.date,
             startTime: params.startTime,
+            meetingLink: autoMeetingLink,
           }),
         });
       } catch (err) {
@@ -225,6 +250,7 @@ export async function createSessionBookingRecord(params: {
             title: offering.title,
             date: params.date,
             startTime: params.startTime,
+            meetingLink: autoMeetingLink,
           }),
         });
       } catch (err) {

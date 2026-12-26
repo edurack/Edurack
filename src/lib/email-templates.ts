@@ -332,6 +332,7 @@ export function sessionBookingConfirmationEmailHtml(params: {
   title: string;
   date: string;
   startTime: string;
+  meetingLink?: string | null;
 }): string {
   const body = `
     ${emailBadge("Session booked", BRAND.mintSoft)}
@@ -342,9 +343,16 @@ export function sessionBookingConfirmationEmailHtml(params: {
       Hi ${params.studentName}, your session <strong style="color: ${BRAND.text};">${params.title}</strong> is confirmed for
       <strong style="color: ${BRAND.text};">${formatSessionTime(params.date, params.startTime)}</strong>.
     </p>
-    <p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
-      You'll get the meeting link before it starts — check "My Sessions" on your dashboard.
-    </p>
+    ${
+      params.meetingLink
+        ? `<p style="margin: 0 0 8px 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
+             Your private Edurack 1:1 video room is ready and will unlock 15 minutes before the session from "My Sessions" on your dashboard.
+           </p>
+           ${emailButton(params.meetingLink, "Open session link")}`
+        : `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
+             You'll get the meeting link before it starts — check "My Sessions" on your dashboard.
+           </p>`
+    }
   `;
   return emailLayout({ previewText: `Confirmed: ${params.title} with ${params.mentorName}`, bodyHtml: body });
 }
@@ -356,6 +364,7 @@ export function sessionBookingNotificationEmailHtml(params: {
   title: string;
   date: string;
   startTime: string;
+  meetingLink?: string | null;
 }): string {
   const body = `
     ${emailBadge("New booking", BRAND.skySoft)}
@@ -366,9 +375,15 @@ export function sessionBookingNotificationEmailHtml(params: {
       Hi ${params.mentorName}, you have a new session booked for
       <strong style="color: ${BRAND.text};">${formatSessionTime(params.date, params.startTime)}</strong>.
     </p>
-    <p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
-      Add a meeting link from your Sessions tab before it starts.
-    </p>
+    ${
+      params.meetingLink
+        ? `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
+             An encrypted Edurack 1:1 video room has been created automatically for this session — join directly from your Sessions tab 15 minutes before start.
+           </p>`
+        : `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
+             Add a meeting link from your Sessions tab before it starts.
+           </p>`
+    }
   `;
   return emailLayout({ previewText: `New booking: ${params.studentName} — ${params.title}`, bodyHtml: body });
 }

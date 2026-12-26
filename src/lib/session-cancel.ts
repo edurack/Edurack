@@ -94,6 +94,13 @@ export async function cancelBookings(
     result.cancelled += 1;
     if (refunded) result.refunded += 1;
 
+    try {
+      const { cancelVideoRoomsForBookings } = await import("@/lib/video-room-server");
+      await cancelVideoRoomsForBookings([row.id]);
+    } catch {
+      // ignore non-fatal video room cleanup failure
+    }
+
     await notifyCancellation(row, { ...opts, refunded, refundOwed: owed });
   }
   return result;

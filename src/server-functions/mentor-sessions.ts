@@ -503,6 +503,50 @@ export const setMeetingLinkForSession = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Creates or restores an internal Edurack 1:1 WebRTC video room for a booked session.
+export const provisionEdurackRoomForSession = createServerFn({ method: "POST" })
+  .validator((d: { token: string; offeringId: string; sessionDate: string; startTime: string }) => d)
+  .handler(async ({ data }) => {
+    const mentorId = await requireMentor(data.token);
+    const { data: rows, error } = await supabase
+      .from("mentor_session_bookings")
+      .select("*, mentor_session_offerings(title, capacity)")
+      .eq("mentor_id", mentorId)
+      .eq("offering_id", data.offeringId)
+      .eq("session_date", data.sessionDate)
+      .eq("start_time", data.startTime)
+      .neq("status", "cancelled");
+    if (error) throw new Error(error.message);
+    const active = rows ?? [];
+    if (active.length === 0) throw new Error("No active booking found for this session.");
+    const first = active[0] as any;
+    const capacity = Number(first.mentor_session_offerings?.capacity ?? 1);
+    if (capacity > 1 || active.length > 1) {
+      throw new Error("Edurack native video rooms are currently built for 1:1 sessions only. Paste a group Meet/Zoom link instead.");
+    }
+
+    const { ObjectId } = await import("mongodb");
+    const mongo = await getDb();
+    const mentorDoc = ObjectId.isValid(mentorId)
+      ? await mongo.collection("mentors").findOne({ _id: new ObjectId(mentorId) }, { projection: { name: 1 } })
+      : null;
+
+    const { provisionBookingVideoRoom } = await import("@/lib/video-room-server");
+    const res = await provisionBookingVideoRoom({
+      bookingId: first.id as string,
+      mentorId,
+      studentUid: first.student_uid as string,
+      title: (first.mentor_session_offerings?.title as string) ?? "1:1 Mentorship Session",
+      mentorName: (mentorDoc?.name as string) ?? "Mentor",
+      studentName: (first.student_name as string) ?? "Student",
+      sessionDate: String(first.session_date).slice(0, 10),
+      startTime: String(first.start_time).slice(0, 5),
+      durationMinutes: Number(first.duration_minutes ?? 30),
+      overwriteMeetingLink: true,
+    });
+    return { ok: true, meetingLink: res.meetingLink };
+  });
+
 // ─── Running a session: cancel / complete / no-show ─────────────────────
 // Booking status used to be write-once ("upcoming") — nothing could ever mark
 // a session done, missed or cancelled, so a mentor who fell ill had no way to

@@ -80,6 +80,7 @@ const MentorHubModule = onDemand(() => import("@/components/mentor-hub-module").
 const SellTestsAdminModule = onDemand(() => import("@/components/sell-tests-admin-module").then(m => ({ default: m.SellTestsAdminModule })));
 const InternHubModule = onDemand(() => import("@/components/admin/intern-hub-module").then(m => ({ default: m.InternHubModule })));
 const InternTrialModule = onDemand(() => import("@/components/admin/intern-trial-module").then(m => ({ default: m.InternTrialModule })));
+const VideoCallLabModule = onDemand(() => import("@/components/admin/video-call-lab-module").then(m => ({ default: m.VideoCallLabModule })));
 
 const deferred: Partial<Record<ModuleKey,{warm:()=>void}>> = {
   ncert: NcertLineByLineModule,
@@ -105,6 +106,7 @@ const deferred: Partial<Record<ModuleKey,{warm:()=>void}>> = {
   reports: QuestionReportsModule,
   interns: InternHubModule,
   internTrials: InternTrialModule,
+  videoTest: VideoCallLabModule,
   ncertAccess: NcertLineByLineModule,
   ncertManage: NcertLineByLineModule,
   ncertChapter: NcertLineByLineModule,
@@ -282,6 +284,8 @@ function ModuleRouter({
       return <ApplicationsModule adminUser={adminUser} />;
     case "mentors":
       return <MentorHubModule adminUser={adminUser} />;
+    case "videoTest":
+      return <VideoCallLabModule adminUser={adminUser} />;
     case "promoters":
       return <PromoterHubModule adminUser={adminUser} />;
     case "blogs":

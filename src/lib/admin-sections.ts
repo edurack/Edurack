@@ -67,6 +67,11 @@ export const adminSections = [
       { key: "students", label: "Students", terms: "directory profile devices accounts" },
       { key: "mentors", label: "Mentors", terms: "mentor hub batches sessions" },
       {
+        key: "videoTest",
+        label: "Video Call Lab",
+        terms: "video call webrtc cloudflare turn mentorship test qa",
+      },
+      {
         key: "applications",
         label: "Mentor applications",
         terms: "pending approve onboarding verify creator",

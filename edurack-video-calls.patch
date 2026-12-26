@@ -1,0 +1,3064 @@
+diff --git a/VIDEO-CALLS.md b/VIDEO-CALLS.md
+new file mode 100644
+index 0000000..041fe89
+--- /dev/null
++++ b/VIDEO-CALLS.md
+@@ -0,0 +1,34 @@
++# Edurack 1:1 video calls
++
++## Turn it on (in this order)
++
++1. Run `supabase/migrations/20261226000000_edurack_video_calls.sql` in the Supabase SQL editor.
++2. In Cloudflare: Realtime → TURN → create a TURN key.
++3. Add these server-only variables (never `VITE_`) locally and in Vercel:
++
++       CLOUDFLARE_TURN_KEY_ID=...
++       CLOUDFLARE_TURN_API_TOKEN=...
++       VIDEO_ROOM_SECRET=...        # long random string: openssl rand -hex 32
++       VIDEO_AUTO_PROVISION=off     # keeps new bookings unchanged while you test
++
++   `SUPABASE_DB_URL` (already used by blogs and resources) must be set too.
++4. Deploy. Open Admin → Video Call Lab → **Run live check**: everything should be green.
++5. Create a test call. Open Mentor on a laptop, scan the Student QR with a phone on mobile data.
++6. Create a second one with **Force Cloudflare TURN relay**; Connection info should read "Relayed via TURN".
++7. Remove `VIDEO_AUTO_PROVISION` and redeploy. New 1:1 bookings now get an Edurack link automatically.
++
++## How it behaves
++
++- The room opens 15 minutes before the start and closes 45 minutes after the scheduled end.
++- Only the booked student and the hosting mentor can enter. Admins can only enter test rooms.
++- Only the mentor's browser creates WebRTC offers, so both sides joining at once can't collide.
++- Media and chat travel between the two browsers (DTLS-SRTP). Signalling goes through server
++  functions and Postgres; Supabase Realtime only nudges the other side to poll sooner.
++- If Cloudflare is unreachable, calls fall back to STUN only (works on most, not all, networks).
++- If a mentor ends a call by mistake, they can rejoin, which reopens the room.
++
++## Code
++
++`src/lib/video-room-core.ts` (rules, tokens) · `video-room-server.ts` (storage) · `video-turn.ts` ·
++`webrtc-call.ts` · `src/server-functions/video-call*.ts` · `src/components/video/` ·
++`src/routes/call.$roomCode.tsx` · tests in `tests/video-call.test.ts`.
+diff --git a/bun.lock b/bun.lock
+index 209cd10..0ef619d 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -64,6 +64,7 @@
+         "lucide-react": "^0.575.0",
+         "mongodb": "^7.4.0",
+         "pdf-lib": "^1.17.1",
++        "qrcode-generator": "^2.0.4",
+         "razorpay": "^2.9.6",
+         "react": "^19.2.0",
+         "react-day-picker": "^9.14.0",
+@@ -1465,6 +1466,8 @@
+ 
+     "queue-microtask": ["queue-microtask@1.2.3", "", {}, "sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A=="],
+ 
++    "qrcode-generator": ["qrcode-generator@2.0.4", "", {}, "sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g=="],
++
+     "razorpay": ["razorpay@2.9.8", "", { "dependencies": { "axios": "^1.18.1" } }, "sha512-Uqv3KV7JAfpLlabGdg8Cw7e7ieGkK/DighFq6iGkNnz0Y+it6+/lFmPCTfkcptc2EagL2Og25VWUxc+Fgp/+nA=="],
+ 
+     "re2js": ["re2js@2.8.6", "", {}, "sha512-xLgQil4kIUCrAzVk9fRSkxkFNwmygLFjVxXrLc65aE1F0+Zsb8rxumFBy4XKyvgMCTL6kilDq3EZ0piE2dP/Dg=="],
+diff --git a/package-lock.json b/package-lock.json
+index 9da77d7..4e789ff 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -71,6 +71,7 @@
+         "pdf-lib": "^1.17.1",
+         "pg": "^8.23.1",
+         "posthog-js": "^1.438.17",
++        "qrcode-generator": "^2.0.4",
+         "razorpay": "^2.9.6",
+         "react": "^19.2.0",
+         "react-day-picker": "^9.14.0",
+@@ -12002,6 +12003,12 @@
+         "node": ">=6"
+       }
+     },
++    "node_modules/qrcode-generator": {
++      "version": "2.0.4",
++      "resolved": "https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz",
++      "integrity": "sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==",
++      "license": "MIT"
++    },
+     "node_modules/query-selector-shadow-dom": {
+       "version": "1.0.1",
+       "resolved": "https://registry.npmjs.org/query-selector-shadow-dom/-/query-selector-shadow-dom-1.0.1.tgz",
+diff --git a/package.json b/package.json
+index 9679cdc..aa85068 100644
+--- a/package.json
++++ b/package.json
+@@ -78,6 +78,7 @@
+     "pdf-lib": "^1.17.1",
+     "pg": "^8.23.1",
+     "posthog-js": "^1.438.17",
++    "qrcode-generator": "^2.0.4",
+     "razorpay": "^2.9.6",
+     "react": "^19.2.0",
+     "react-day-picker": "^9.14.0",
+diff --git a/src/components/admin/video-call-lab-module.tsx b/src/components/admin/video-call-lab-module.tsx
+new file mode 100644
+index 0000000..2494438
+--- /dev/null
++++ b/src/components/admin/video-call-lab-module.tsx
+@@ -0,0 +1,244 @@
++// Admin → Video Call Lab. Run a full 1:1 call as both sides, without mentor or student logins.
++import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
++import qrcode from "qrcode-generator";
++import {
++  checkCloudflareTurnHealth,
++  cleanupExpiredTestCalls,
++  createAdminTestCall,
++  endAdminTestCall,
++  listAdminTestCalls,
++} from "@/server-functions/video-call-admin";
++
++type AdminUser = { getIdToken: () => Promise<string> };
++type Health = Awaited<ReturnType<typeof checkCloudflareTurnHealth>>;
++type TestRoom = Awaited<ReturnType<typeof listAdminTestCalls>>["rooms"][number];
++type Links = { mentorPath: string; studentPath: string };
++
++function Qr({ value }: { value: string }) {
++  const src = useMemo(() => {
++    const qr = qrcode(0, "M");
++    qr.addData(value);
++    qr.make();
++    return qr.createDataURL(4, 8);
++  }, [value]);
++  return <img src={src} alt="QR code for the student test link" className="h-48 w-48 rounded-xl bg-white p-1" style={{ imageRendering: "pixelated" }} />;
++}
++
++function Card({ title, children }: { title: string; children: ReactNode }) {
++  return (
++    <section className="clay space-y-4 p-5">
++      <h3 className="font-display text-lg font-bold">{title}</h3>
++      {children}
++    </section>
++  );
++}
++
++const button = "rounded-full border border-border px-4 py-2 text-xs font-bold text-foreground/80 disabled:opacity-50";
++const primary = "rounded-full bg-foreground px-5 py-2 text-xs font-bold text-background disabled:opacity-50";
++const when = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "—");
++
++function LaunchPad({ links }: { links: Links }) {
++  const [copied, setCopied] = useState<string | null>(null);
++  const [split, setSplit] = useState(false);
++  const origin = window.location.origin;
++
++  async function copy(which: string, path: string) {
++    try {
++      await navigator.clipboard.writeText(origin + path);
++      setCopied(which);
++    } catch {
++      window.prompt("Copy this link", origin + path);
++    }
++  }
++
++  return (
++    <Card title="Dual launch pad">
++      <div className="flex flex-wrap items-start gap-6">
++        {(
++          [
++            ["mentor", "Mentor", links.mentorPath],
++            ["student", "Student", links.studentPath],
++          ] as const
++        ).map(([key, label, path]) => (
++          <div key={key} className="space-y-2">
++            <p className="text-sm font-bold">{label}</p>
++            <div className="flex gap-2">
++              <a href={path} target="_blank" rel="noreferrer" className={primary}>Open as {label}</a>
++              <button type="button" onClick={() => void copy(key, path)} className={button}>{copied === key ? "Copied" : "Copy link"}</button>
++            </div>
++            {key === "student" && (
++              <>
++                <Qr value={origin + path} />
++                <p className="max-w-[12rem] text-xs text-foreground/55">Scan with a phone on mobile data to test across two networks.</p>
++              </>
++            )}
++          </div>
++        ))}
++      </div>
++      <label className="flex items-center gap-2 text-xs font-semibold">
++        <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />
++        Side-by-side tester (both mics start muted and sound is off, to prevent feedback)
++      </label>
++      {split && (
++        <div className="grid gap-3 lg:grid-cols-2">
++          {[links.mentorPath, links.studentPath].map((path, i) => (
++            <iframe key={path} title={i ? "Student view" : "Mentor view"} src={`${path}&muted=1`} allow="camera; microphone; display-capture" className="h-[34rem] w-full rounded-2xl border border-border" />
++          ))}
++        </div>
++      )}
++    </Card>
++  );
++}
++
++export function VideoCallLabModule({ adminUser }: { adminUser: AdminUser }) {
++  const [health, setHealth] = useState<Health | null>(null);
++  const [rooms, setRooms] = useState<TestRoom[] | null>(null);
++  const [links, setLinks] = useState<Links | null>(null);
++  const [duration, setDuration] = useState(30);
++  const [title, setTitle] = useState("Admin test call");
++  const [forceRelay, setForceRelay] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  const refresh = useCallback(async () => {
++    try {
++      setRooms((await listAdminTestCalls({ data: { token: await adminUser.getIdToken() } })).rooms);
++    } catch (e) {
++      setError(e instanceof Error ? e.message : "Couldn't load test rooms.");
++    }
++  }, [adminUser]);
++
++  useEffect(() => {
++    void refresh();
++    const t = setInterval(() => document.visibilityState === "visible" && void refresh(), 10_000);
++    return () => clearInterval(t);
++  }, [refresh]);
++
++  async function run(fn: (token: string) => Promise<unknown>) {
++    setBusy(true);
++    setError(null);
++    try {
++      await fn(await adminUser.getIdToken());
++      await refresh();
++    } catch (e) {
++      setError(e instanceof Error ? e.message : "Something went wrong.");
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  const flag = (label: string, ok: boolean) => (
++    <span className={`rounded-full px-3 py-1 text-xs font-bold ${ok ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-900"}`}>
++      {ok ? "✓" : "✗"} {label}
++    </span>
++  );
++
++  return (
++    <div className="space-y-5">
++      <h2 className="font-display text-xl font-bold text-foreground">Video Call Lab</h2>
++      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{error}</p>}
++
++      <Card title="Cloudflare TURN health">
++        <button type="button" disabled={busy} className={primary} onClick={() => void run(async (token) => setHealth(await checkCloudflareTurnHealth({ data: { token } })))}>
++          Run live check
++        </button>
++        {health && (
++          <div className="space-y-2">
++            <div className="flex flex-wrap gap-2">
++              {flag("TURN keys set", health.keysSet)}
++              {flag("Room secret set", health.secretSet)}
++              {flag("Database migrated", health.database === "ok")}
++              {flag("STUN", health.stun)}
++              {flag("TURN UDP", health.turnUdp)}
++              {flag("TURN TCP", health.turnTcp)}
++              {flag("TURN TLS", health.turnTls)}
++            </div>
++            <p className="text-sm text-foreground/70">
++              {health.ok ? `OK · ${health.serverCount} ICE URLs in ${health.latencyMs} ms` : health.error}
++            </p>
++            {health.database !== "ok" && <p className="text-sm text-rose-700">Database: {health.database}</p>}
++          </div>
++        )}
++      </Card>
++
++      <Card title="Create a 1:1 test call">
++        <form
++          className="flex flex-wrap items-end gap-3"
++          onSubmit={(e) => {
++            e.preventDefault();
++            void run(async (token) => setLinks(await createAdminTestCall({ data: { token, title, durationMinutes: duration, forceTurnRelay: forceRelay } })));
++          }}
++        >
++          <label className="text-xs font-semibold">
++            Title
++            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} className="mt-1 block rounded-xl border border-border bg-background px-3 py-2 text-sm" />
++          </label>
++          <label className="text-xs font-semibold">
++            Duration
++            <select value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 block rounded-xl border border-border bg-background px-3 py-2 text-sm">
++              {[5, 15, 30, 60, 90].map((m) => (
++                <option key={m} value={m}>{m} min</option>
++              ))}
++            </select>
++          </label>
++          <label className="flex items-center gap-2 pb-2 text-xs font-semibold">
++            <input type="checkbox" checked={forceRelay} onChange={(e) => setForceRelay(e.target.checked)} />
++            Force Cloudflare TURN relay
++          </label>
++          <button type="submit" disabled={busy} className={primary}>Create test call</button>
++        </form>
++      </Card>
++
++      {links && <LaunchPad key={links.mentorPath} links={links} />}
++
++      <Card title="Test rooms">
++        <button type="button" disabled={busy} className={button} onClick={() => void run((token) => cleanupExpiredTestCalls({ data: { token } }))}>
++          Clean up ended and expired
++        </button>
++        {!rooms?.length ? (
++          <p className="text-sm text-foreground/55">{rooms ? "No test rooms yet." : "Loading…"}</p>
++        ) : (
++          <div className="overflow-x-auto">
++            <table className="w-full min-w-[640px] text-left text-sm">
++              <thead>
++                <tr className="text-[11px] uppercase tracking-wide text-foreground/45">
++                  <th className="py-2">Room</th>
++                  <th>Status</th>
++                  <th>Mentor joined</th>
++                  <th>Student joined</th>
++                  <th>Signals</th>
++                  <th />
++                </tr>
++              </thead>
++              <tbody>
++                {rooms.map((r) => {
++                  const open = r.status !== "ended" && r.expiresAt > Date.now();
++                  return (
++                    <tr key={r.id} className="border-t border-border">
++                      <td className="py-2">
++                        <span className="font-semibold">{r.title}</span>
++                        <span className="block text-xs text-foreground/50">{when(r.createdAt)}{r.forceTurnRelay ? " · forced relay" : ""}</span>
++                      </td>
++                      <td>{open ? r.status : r.status === "ended" ? "ended" : "expired"}</td>
++                      <td>{when(r.mentorJoinedAt)}</td>
++                      <td>{when(r.studentJoinedAt)}</td>
++                      <td className="tabular-nums">{r.signalCount}</td>
++                      <td className="space-x-2 text-right">
++                        {open && (
++                          <>
++                            <button type="button" className={button} onClick={() => setLinks({ mentorPath: r.mentorPath, studentPath: r.studentPath })}>Links</button>
++                            <button type="button" className={button} disabled={busy} onClick={() => void run((token) => endAdminTestCall({ data: { token, roomId: r.id } }))}>End</button>
++                          </>
++                        )}
++                      </td>
++                    </tr>
++                  );
++                })}
++              </tbody>
++            </table>
++          </div>
++        )}
++      </Card>
++    </div>
++  );
++}
+diff --git a/src/components/mentor-scheduler-module.tsx b/src/components/mentor-scheduler-module.tsx
+index 73f0cb1..e2f7d0d 100644
+--- a/src/components/mentor-scheduler-module.tsx
++++ b/src/components/mentor-scheduler-module.tsx
+@@ -140,6 +140,7 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
+   const [durationMinutes, setDurationMinutes] = useState("30");
+   const [meetingLink, setMeetingLink] = useState("");
+   const [scheduledAt, setScheduledAt] = useState("");
++  const [useEdurackVideo, setUseEdurackVideo] = useState(false);
+   const [sessions, setSessions] = useState<MentorshipSession[] | null>(null);
+   const [saving, setSaving] = useState(false);
+   const [error, setError] = useState<string | null>(null);
+@@ -213,7 +214,7 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
+     if (!studentUid) return setError("Select a student.");
+     const minutes = Number(durationMinutes);
+     if (!minutes || minutes <= 0 || minutes > 180) return setError("Duration must be between 1 and 180 minutes.");
+-    if (!meetingLink.trim()) return setError("Provide a meeting link.");
++    if (!useEdurackVideo && !meetingLink.trim()) return setError("Provide a meeting link.");
+     if (!scheduledAt) return setError("Set a scheduled date/time.");
+     if (usage && usage.sessionsRemaining <= 0) {
+       return setError("This student has used all 20 allotted 1:1 sessions in this batch.");
+@@ -224,7 +225,7 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
+       await createMentorshipSession({
+         data: {
+           token: mentorToken,
+-          session: { batchId, track: "OneOnOne", studentUid, durationMinutes: minutes, meetingLink: meetingLink.trim(), scheduledAt },
++          session: { batchId, track: "OneOnOne", studentUid, durationMinutes: minutes, meetingLink: useEdurackVideo ? undefined : meetingLink.trim(), useEdurackVideo, scheduledAt },
+         },
+       });
+       setMeetingLink(defaultLink ?? "");
+@@ -308,6 +309,15 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
+                 </ClayField>
+               </div>
+ 
++              <label className="clay-inset flex items-start gap-3 rounded-2xl px-4 py-3 text-xs">
++                <input type="checkbox" checked={useEdurackVideo} onChange={(e) => setUseEdurackVideo(e.target.checked)} className="mt-0.5 h-4 w-4" />
++                <span>
++                  <span className="block font-semibold text-foreground">Generate Edurack 1:1 Video Room</span>
++                  <span className="text-foreground/55">Encrypted call inside Edurack. No external link needed.</span>
++                </span>
++              </label>
++
++              {!useEdurackVideo && (
+               <ClayField label="Meeting link">
+                 <div className="relative">
+                   <Link2 className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground/30" />
+@@ -322,6 +332,7 @@ function TrackOneOnOne({ mentorToken, batchId }: { mentorToken: string; batchId:
+                   <p className="mt-1 text-[11px] text-foreground/40">Using your default 1:1 link — every new session starts with this.</p>
+                 )}
+               </ClayField>
++              )}
+ 
+               <div className="clay-inset rounded-2xl px-4 py-3">
+                 {editingDefaultLink ? (
+diff --git a/src/components/mentor-sessions-module.tsx b/src/components/mentor-sessions-module.tsx
+index 2ab0cc1..cd18434 100644
+--- a/src/components/mentor-sessions-module.tsx
++++ b/src/components/mentor-sessions-module.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useMemo, useState } from "react";
+ import { IconLoader2 as Loader2, IconPlus as Plus, IconTrash as Trash2, IconCalendarTime as CalendarTime, IconUsers as Users, IconLink as LinkIcon, IconClock as Clock } from "@tabler/icons-react";
+-import { listMyOfferings, setOfferingActive, deleteOffering, listMyBookings, setMeetingLinkForSession } from "@/server-functions/mentor-sessions";
++import { listMyOfferings, setOfferingActive, deleteOffering, listMyBookings, setMeetingLinkForSession, provisionEdurackRoomForSession } from "@/server-functions/mentor-sessions";
++import { edurackCallPath } from "@/lib/call-link";
+ import { UNLIMITED_CAPACITY, isUnlimitedOffering, describeSchedule, type MentorSessionOffering, type MentorSessionBooking } from "@/lib/session-types";
+ import { SessionCalendar } from "@/components/session-calendar";
+ import { expandOfferingToSlots } from "@/lib/session-slots";
+@@ -299,6 +300,12 @@ export function MentorSessionsModule({ mentorToken }: { mentorToken: string }) {
+                   now={now}
+                   featured={idx === 0}
+                   busy={busy}
++                  onEdurackRoom={(regenerate) =>
++                    run(`link-${i.key}`, async () => {
++                      await provisionEdurackRoomForSession({ data: { token: mentorToken, offeringId: i.offeringId, sessionDate: i.date, startTime: i.time, regenerate } });
++                      return regenerate ? "New Edurack link created. The old one no longer works." : "Edurack video room ready. Your student sees it in My Sessions.";
++                    })
++                  }
+                   onSetLink={(link) =>
+                     run(`link-${i.key}`, async () => {
+                       await setMeetingLinkForSession({ data: { token: mentorToken, offeringId: i.offeringId, sessionDate: i.date, startTime: i.time, meetingLink: link } });
+@@ -419,6 +426,7 @@ function RosterCard({
+   featured = false,
+   busy,
+   onSetLink,
++  onEdurackRoom,
+   onCancel,
+   onComplete,
+   onNoShow,
+@@ -428,6 +436,8 @@ function RosterCard({
+   featured?: boolean;
+   busy: string | null;
+   onSetLink: (link: string) => void;
++  /** Absent on past sessions. */
++  onEdurackRoom?: (regenerate: boolean) => void;
+   onCancel: () => void;
+   onComplete: () => void;
+   onNoShow: (b: MentorSessionBooking, noShow: boolean) => void;
+@@ -448,6 +458,8 @@ function RosterCard({
+   const pending = inst.active.some((b) => b.status === "upcoming");
+   const linkUrgent = !inst.link && !ended && !allCancelled && msUntil < 48 * 3_600_000;
+   const rows = showAll ? inst.bookings : inst.bookings.slice(0, 4);
++  const callPath = edurackCallPath(inst.link);
++  const canUseEdurack = !!onEdurackRoom && inst.capacity === 1 && inst.active.filter((b) => b.status === "upcoming").length === 1;
+   const paidCount = inst.active.filter((b) => b.paymentStatus === "paid").length;
+ 
+   function saveLink() {
+@@ -516,6 +528,25 @@ function RosterCard({
+               </div>
+               {linkError && <p className="mt-1.5 text-[11px] font-medium text-rose-700">{linkError}</p>}
+             </div>
++          ) : callPath ? (
++            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
++              <a href={callPath} target="_blank" rel="noreferrer" className="clay-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-semibold">
++                Join Edurack Call
++              </a>
++              <span className="min-w-0 flex-1 font-semibold text-foreground/55">Edurack Video · Encrypted</span>
++              {canUseEdurack && (
++                <button
++                  onClick={() => confirm("Create a new link? The current one stops working.") && onEdurackRoom?.(true)}
++                  disabled={busy === `link-${inst.key}`}
++                  className="font-semibold text-foreground/55 hover:text-foreground"
++                >
++                  Reset link
++                </button>
++              )}
++              <button onClick={() => { setDraft(""); setEditingLink(true); }} className="font-semibold text-foreground/55 hover:text-foreground">
++                Use external link instead
++              </button>
++            </div>
+           ) : inst.link ? (
+             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+               <a href={inst.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-[var(--sky-deep)] hover:underline">
+@@ -524,6 +555,11 @@ function RosterCard({
+                 <ExternalLink className="h-3 w-3" />
+               </a>
+               <span className="min-w-0 flex-1 truncate text-foreground/45">{inst.link}</span>
++              {canUseEdurack && (
++                <button onClick={() => onEdurackRoom?.(false)} disabled={busy === `link-${inst.key}`} className="font-semibold text-foreground/55 hover:text-foreground">
++                  Use Edurack video
++                </button>
++              )}
+               <button onClick={() => { setDraft(inst.link ?? ""); setEditingLink(true); }} className="font-semibold text-foreground/55 hover:text-foreground">
+                 Change
+               </button>
+@@ -534,9 +570,16 @@ function RosterCard({
+                 {linkUrgent && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+                 {linkUrgent ? "No meeting link yet — students can't join without one." : "No meeting link yet."}
+               </p>
+-              <button onClick={() => setEditingLink(true)} className="clay-btn rounded-full px-3.5 py-1.5 text-xs font-semibold">
+-                Add meeting link
+-              </button>
++              <span className="flex flex-wrap gap-2">
++                {canUseEdurack && (
++                  <button onClick={() => onEdurackRoom?.(false)} disabled={busy === `link-${inst.key}`} className="clay-btn rounded-full px-3.5 py-1.5 text-xs font-semibold disabled:opacity-60">
++                    Create Edurack room
++                  </button>
++                )}
++                <button onClick={() => setEditingLink(true)} className={`${canUseEdurack ? "clay-btn-ghost" : "clay-btn"} rounded-full px-3.5 py-1.5 text-xs font-semibold`}>
++                  Add meeting link
++                </button>
++              </span>
+             </div>
+           )}
+         </div>
+diff --git a/src/components/video/call-room.tsx b/src/components/video/call-room.tsx
+new file mode 100644
+index 0000000..878b82f
+--- /dev/null
++++ b/src/components/video/call-room.tsx
+@@ -0,0 +1,254 @@
++import { useEffect, useRef, useState, type ReactNode } from "react";
++import {
++  IconActivity as Activity,
++  IconHandStop as Hand,
++  IconMessage as Message,
++  IconMicrophone as Mic,
++  IconMicrophoneOff as MicOff,
++  IconPhoneOff as PhoneOff,
++  IconScreenShare as ScreenShare,
++  IconScreenShareOff as ScreenShareOff,
++  IconShieldLock as ShieldLock,
++  IconVideo as Video,
++  IconVideoOff as VideoOff,
++  IconWifi1 as LowData,
++  IconX as X,
++} from "@tabler/icons-react";
++import { useCall, type EndReason, type JoinedRoom } from "./use-call";
++import { MediaView } from "./media-view";
++import { DiagnosticsHud } from "./diagnostics-hud";
++
++function Control({ label, active, danger, disabled, onClick, children }: { label: string; active?: boolean; danger?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
++  return (
++    <button
++      type="button"
++      onClick={onClick}
++      disabled={disabled}
++      aria-label={label}
++      aria-pressed={active}
++      title={label}
++      className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition-colors disabled:opacity-35 ${
++        danger ? "bg-rose-600 hover:bg-rose-500" : active ? "bg-white text-[#141b2b]" : "bg-white/15 hover:bg-white/25"
++      }`}
++    >
++      {children}
++    </button>
++  );
++}
++
++const clock = (ms: number) => {
++  const s = Math.max(0, Math.floor(ms / 1000));
++  const h = Math.floor(s / 3600);
++  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
++  return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
++};
++
++export function CallRoom({
++  joined,
++  roomCode,
++  media,
++  initial,
++  muteRemote,
++  onEnd,
++}: {
++  joined: JoinedRoom;
++  roomCode: string;
++  media: MediaStream | null;
++  initial: { mic: boolean; cam: boolean };
++  muteRemote: boolean;
++  onEnd: (reason: EndReason, seconds: number) => void;
++}) {
++  const startedAt = useRef(Date.now());
++  const call = useCall(joined, roomCode, media, initial, (reason) => onEnd(reason, Math.round((Date.now() - startedAt.current) / 1000)));
++  const [chatOpen, setChatOpen] = useState(false);
++  const [seen, setSeen] = useState(0);
++  const [draft, setDraft] = useState("");
++  const [hud, setHud] = useState(joined.isTest);
++  const [safety, setSafety] = useState(false);
++  const [confirmEnd, setConfirmEnd] = useState(false);
++  const [now, setNow] = useState(Date.now());
++  const [pipLeft, setPipLeft] = useState(false);
++  const chatEnd = useRef<HTMLDivElement>(null);
++
++  useEffect(() => {
++    const t = setInterval(() => setNow(Date.now()), 1000);
++    return () => clearInterval(t);
++  }, []);
++  useEffect(() => {
++    if (chatOpen) {
++      setSeen(call.chat.length);
++      chatEnd.current?.scrollIntoView();
++    }
++  }, [chatOpen, call.chat.length]);
++
++  const connected = call.connection === "connected";
++  const remaining = new Date(joined.endAt).getTime() - now;
++  const canEndForAll = joined.role === "mentor" || joined.isTest;
++  const unread = chatOpen ? 0 : call.chat.filter((c, i) => i >= seen && !c.mine).length;
++  const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
++  const remoteHasVideo = connected && !!call.peerFlags && (call.peerFlags.cam || call.peerFlags.sharing);
++  // While you present, your screen takes the stage and the other person moves to the corner.
++  const sharing = !!call.screen;
++
++  const status = call.offline
++    ? "You're offline. Reconnecting…"
++    : connected
++      ? null
++      : !call.peerPresent
++        ? `Waiting for ${joined.counterpartName} to join…`
++        : call.connection === "failed" || call.connection === "disconnected"
++          ? "Connection interrupted. Reconnecting…"
++          : "Connecting…";
++
++  const remoteView = (small: boolean) => (
++    <>
++      {/* Always mounted: it also plays the other person's sound. */}
++      <MediaView stream={call.remote} muted={muteRemote} className={`h-full w-full ${small ? "object-cover" : "object-contain"} ${remoteHasVideo ? "" : "opacity-0"}`} />
++      {!remoteHasVideo && (
++        <div className="absolute inset-0 grid place-items-center">
++          <span className={`grid place-items-center rounded-full bg-white/10 font-display font-extrabold ${small ? "h-12 w-12 text-lg" : "h-28 w-28 text-5xl"}`}>
++            {joined.counterpartName.slice(0, 1).toUpperCase()}
++          </span>
++        </div>
++      )}
++    </>
++  );
++
++  return (
++    <div className="flex h-full min-h-0 flex-col">
++      <header className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
++        <div className="min-w-0 flex-1 basis-full sm:basis-0">
++          <p className="truncate text-sm font-bold">{joined.counterpartName}</p>
++          <p className="truncate text-white/50">{joined.title}</p>
++        </div>
++        <span className="font-mono tabular-nums text-white/70">{clock(now - startedAt.current)}</span>
++        {remaining <= 5 * 60_000 && (
++          <span className="rounded-full bg-amber-300 px-2.5 py-1 font-bold text-black">
++            {remaining > 0 ? `${Math.ceil(remaining / 60_000)} min left` : "Over time"}
++          </span>
++        )}
++        <button type="button" onClick={() => setSafety((v) => !v)} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-semibold">
++          <ShieldLock className="h-3.5 w-3.5" />
++          E2EE · DTLS-SRTP
++        </button>
++        <button type="button" onClick={() => setHud((v) => !v)} aria-pressed={hud} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-semibold">
++          <Activity className="h-3.5 w-3.5" />
++          Connection info
++        </button>
++      </header>
++
++      <div className="flex min-h-0 flex-1">
++        <div className="relative min-w-0 flex-1 overflow-hidden rounded-2xl bg-black">
++          {sharing ? <MediaView stream={call.screen} muted className="h-full w-full object-contain" /> : remoteView(false)}
++
++          <button
++            type="button"
++            onClick={() => setPipLeft((v) => !v)}
++            aria-label="Move preview to the other corner"
++            className={`absolute bottom-3 ${pipLeft ? "left-3" : "right-3"} h-28 w-40 overflow-hidden rounded-2xl border border-white/20 bg-[#1b2234] sm:h-36 sm:w-56`}
++          >
++            {sharing ? (
++              remoteView(true)
++            ) : call.hasCamera && call.cam && !call.audioOnly && !call.peerFlags?.audioOnly ? (
++              <MediaView stream={media} muted mirror className="h-full w-full object-cover" />
++            ) : (
++              <span className="grid h-full place-items-center text-xs text-white/50">Your camera is off</span>
++            )}
++          </button>
++
++          {status && (
++            <p role="status" className="absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/70 px-4 py-2 text-sm font-semibold">
++              {status}
++            </p>
++          )}
++          <div className="absolute left-3 top-3 space-y-2">
++            {call.peerFlags && !call.peerFlags.mic && <p className="flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1.5 text-xs"><MicOff className="h-3.5 w-3.5" /> Muted</p>}
++            {call.peerFlags?.hand && <p className="flex items-center gap-1.5 rounded-full bg-amber-300 px-3 py-1.5 text-xs font-bold text-black"><Hand className="h-3.5 w-3.5" /> Hand raised</p>}
++          </div>
++          {hud && (
++            <div className="absolute right-3 top-3">
++              <DiagnosticsHud stats={call.stats} connection={call.connection} turnAvailable={joined.turnAvailable} forced={joined.forceTurnRelay} />
++            </div>
++          )}
++          {safety && (
++            <div className="absolute left-1/2 top-14 w-72 -translate-x-1/2 rounded-2xl bg-white p-4 text-center text-[#141b2b]">
++              <p className="text-xs font-semibold text-black/55">Safety fingerprint</p>
++              <p className="mt-1 font-mono text-2xl font-extrabold tracking-widest" data-testid="safety-code">{call.code ?? "—"}</p>
++              <p className="mt-1 text-xs text-black/60">Read it aloud. If you both see the same code, nobody is sitting in the middle of this call.</p>
++            </div>
++          )}
++        </div>
++
++        {chatOpen && (
++          <aside className="absolute inset-x-0 bottom-20 top-14 z-10 flex flex-col rounded-2xl bg-[#1b2234] p-3 sm:static sm:ml-2 sm:w-80">
++            <div className="flex items-center justify-between">
++              <p className="text-sm font-bold">Chat</p>
++              <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chat"><X className="h-4 w-4" /></button>
++            </div>
++            <p className="text-[11px] text-white/40">Goes directly between you. Not saved by Edurack.</p>
++            <div className="my-2 min-h-0 flex-1 space-y-2 overflow-y-auto">
++              {call.chat.map((c) => (
++                <p key={c.id} className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${c.mine ? "ml-auto bg-white text-[#141b2b]" : "bg-white/10"}`}>
++                  {c.text.split(/(https?:\/\/\S+)/g).map((part, i) =>
++                    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener" className="underline">{part}</a> : part,
++                  )}
++                </p>
++              ))}
++              <div ref={chatEnd} />
++            </div>
++            <form
++              onSubmit={(e) => {
++                e.preventDefault();
++                if (call.sendChat(draft)) setDraft("");
++              }}
++              className="flex gap-2"
++            >
++              <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000} placeholder={call.channelOpen ? "Message, link or formula" : "Available once connected"} aria-label="Chat message" className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2 text-sm outline-none" />
++              <button type="submit" disabled={!call.channelOpen || !draft.trim()} className="rounded-full bg-white px-4 text-sm font-bold text-[#141b2b] disabled:opacity-40">Send</button>
++            </form>
++          </aside>
++        )}
++      </div>
++
++      <footer className="flex flex-wrap items-center justify-center gap-2 px-3 py-3">
++        <Control label={call.mic ? "Mute" : "Unmute"} active={!call.mic} disabled={!call.hasAudio} onClick={() => call.setMic(!call.mic)}>
++          {call.mic ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
++        </Control>
++        <Control label={call.cam ? "Turn camera off" : "Turn camera on"} active={!call.cam} disabled={!call.hasCamera || call.audioOnly} onClick={() => call.setCam(!call.cam)}>
++          {call.cam ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
++        </Control>
++        {canShare && (
++          <Control label={sharing ? "Stop sharing screen" : "Share screen"} active={sharing} onClick={() => void call.toggleShare()}>
++            {sharing ? <ScreenShareOff className="h-5 w-5" /> : <ScreenShare className="h-5 w-5" />}
++          </Control>
++        )}
++        <Control label="Raise hand" active={call.hand} onClick={() => call.setHand(!call.hand)}>
++          <Hand className="h-5 w-5" />
++        </Control>
++        <Control label="Audio only (saves data)" active={call.audioOnly} onClick={() => call.setAudioOnly(!call.audioOnly)}>
++          <LowData className="h-5 w-5" />
++        </Control>
++        <div className="relative">
++          <Control label="Chat" active={chatOpen} onClick={() => setChatOpen((v) => !v)}>
++            <Message className="h-5 w-5" />
++          </Control>
++          {unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1 text-[11px] font-bold">{unread}</span>}
++        </div>
++        <Control label="Leave call" danger onClick={() => void call.leave(false)}>
++          <PhoneOff className="h-5 w-5" />
++        </Control>
++        {canEndForAll && (
++          <button
++            type="button"
++            onClick={() => (confirmEnd ? void call.leave(true) : setConfirmEnd(true))}
++            onBlur={() => setConfirmEnd(false)}
++            className="h-12 rounded-full border border-rose-400/60 px-4 text-sm font-bold text-rose-200"
++          >
++            {confirmEnd ? "Tap again to end for both" : "End for both"}
++          </button>
++        )}
++      </footer>
++      {call.peerFlags?.audioOnly && !call.audioOnly && <p className="pb-2 text-center text-xs text-white/50">{joined.counterpartName} switched to audio only to save data.</p>}
++    </div>
++  );
++}
+diff --git a/src/components/video/diagnostics-hud.tsx b/src/components/video/diagnostics-hud.tsx
+new file mode 100644
+index 0000000..50bca37
+--- /dev/null
++++ b/src/components/video/diagnostics-hud.tsx
+@@ -0,0 +1,34 @@
++import type { CallStats } from "@/lib/webrtc-call";
++
++const ROUTE: Record<CallStats["candidateType"], string> = {
++  host: "Direct (same network)",
++  srflx: "Direct peer-to-peer",
++  prflx: "Direct peer-to-peer",
++  relay: "Relayed via TURN",
++  unknown: "Connecting…",
++};
++
++export function DiagnosticsHud({ stats, connection, turnAvailable, forced }: { stats: CallStats | null; connection: string; turnAvailable: boolean; forced: boolean }) {
++  const show = (v: number | null | undefined, unit: string) => (v == null ? "—" : `${v} ${unit}`);
++  const rows: [string, string][] = [
++    ["State", connection],
++    ["Route", stats ? ROUTE[stats.candidateType] : "—"],
++    ["Candidate", stats ? `${stats.candidateType} / ${stats.protocol}` : "—"],
++    ["Round trip", show(stats?.rttMs, "ms")],
++    ["Packet loss", show(stats?.lossPercent, "%")],
++    ["Sending", show(stats?.sendKbps, "kbps")],
++    ["Receiving", show(stats?.receiveKbps, "kbps")],
++    ["Video in", stats?.video ?? "—"],
++    ["TURN", !turnAvailable ? "Unavailable (STUN only)" : forced ? "Forced relay" : "Available"],
++  ];
++  return (
++    <dl className="grid w-64 grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl bg-black/85 p-3 text-xs text-white" data-testid="diagnostics">
++      {rows.map(([k, v]) => (
++        <div key={k} className="contents">
++          <dt className="text-white/55">{k}</dt>
++          <dd className="text-right font-mono">{v}</dd>
++        </div>
++      ))}
++    </dl>
++  );
++}
+diff --git a/src/components/video/green-room.tsx b/src/components/video/green-room.tsx
+new file mode 100644
+index 0000000..522ebe2
+--- /dev/null
++++ b/src/components/video/green-room.tsx
+@@ -0,0 +1,196 @@
++// Pre-join lobby: pick devices, check the mic, see the camera, then join.
++import { useEffect, useRef, useState } from "react";
++import {
++  IconLoader2 as Loader2,
++  IconMicrophone as Mic,
++  IconMicrophoneOff as MicOff,
++  IconVideo as Video,
++  IconVideoOff as VideoOff,
++} from "@tabler/icons-react";
++import { MediaView } from "./media-view";
++import { timeUntilLabel } from "@/lib/session-time";
++
++export type LobbyChoice = { media: MediaStream | null; mic: boolean; cam: boolean };
++
++export type LobbyInfo = {
++  title: string;
++  selfName: string;
++  counterpartName: string;
++  startAt: string;
++  endAt: string;
++  blockedReason: string | null;
++  isTest: boolean;
++};
++
++function useMicLevel(stream: MediaStream | null) {
++  const [level, setLevel] = useState(0);
++  useEffect(() => {
++    if (!stream?.getAudioTracks().length) return;
++    const ctx = new AudioContext();
++    const analyser = ctx.createAnalyser();
++    analyser.fftSize = 512;
++    ctx.createMediaStreamSource(stream).connect(analyser);
++    const data = new Uint8Array(analyser.fftSize);
++    const timer = setInterval(() => {
++      void ctx.resume();
++      analyser.getByteTimeDomainData(data);
++      const peak = data.reduce((m, v) => Math.max(m, Math.abs(v - 128)), 0);
++      setLevel(Math.min(1, peak / 60));
++    }, 100);
++    return () => {
++      clearInterval(timer);
++      void ctx.close();
++    };
++  }, [stream]);
++  return level;
++}
++
++export function GreenRoom({
++  info,
++  startMuted,
++  joining,
++  error,
++  onJoin,
++}: {
++  info: LobbyInfo;
++  startMuted: boolean;
++  joining: boolean;
++  error: string | null;
++  onJoin: (choice: LobbyChoice) => void;
++}) {
++  const [media, setMedia] = useState<MediaStream | null>(null);
++  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
++  const [micId, setMicId] = useState("");
++  const [camId, setCamId] = useState("");
++  const [mic, setMic] = useState(!startMuted);
++  const [cam, setCam] = useState(true);
++  const [deviceNote, setDeviceNote] = useState<string | null>(null);
++  const [ready, setReady] = useState(false);
++  const [now, setNow] = useState(Date.now());
++  const handedOff = useRef(false);
++  const level = useMicLevel(mic ? media : null);
++
++  useEffect(() => {
++    let cancelled = false;
++    let stream: MediaStream | null = null;
++    (async () => {
++      setReady(false);
++      const audio = micId ? { deviceId: { exact: micId } } : true;
++      const video = { width: { ideal: 1280 }, height: { ideal: 720 }, ...(camId ? { deviceId: { exact: camId } } : { facingMode: "user" }) };
++      let note: string | null = null;
++      try {
++        stream = await navigator.mediaDevices.getUserMedia({ audio, video });
++      } catch {
++        try {
++          stream = await navigator.mediaDevices.getUserMedia({ audio });
++          note = "No camera available, so you'll join with audio only.";
++        } catch {
++          note = "Camera and microphone are blocked or missing. You can still join to watch, listen and chat.";
++        }
++      }
++      if (cancelled) return stream?.getTracks().forEach((t) => t.stop());
++      setMedia(stream);
++      setDeviceNote(note);
++      setReady(true);
++      setDevices(await navigator.mediaDevices.enumerateDevices().catch(() => []));
++    })();
++    return () => {
++      cancelled = true;
++      if (!handedOff.current) stream?.getTracks().forEach((t) => t.stop());
++    };
++  }, [micId, camId]);
++
++  // If joining failed, this screen owns the devices again.
++  useEffect(() => {
++    if (error) handedOff.current = false;
++  }, [error]);
++
++  useEffect(() => {
++    media?.getVideoTracks().forEach((t) => (t.enabled = cam));
++  }, [media, cam]);
++
++  useEffect(() => {
++    const t = setInterval(() => setNow(Date.now()), 15_000);
++    return () => clearInterval(t);
++  }, []);
++
++  const startMs = new Date(info.startAt).getTime();
++  const when = new Date(info.startAt).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
++  const hasCamera = !!media?.getVideoTracks().length;
++  const picker = (label: string, kind: MediaDeviceKind, value: string, set: (v: string) => void) => {
++    const list = devices.filter((d) => d.kind === kind && d.deviceId);
++    if (list.length < 2) return null;
++    return (
++      <label className="block text-xs font-semibold text-white/60">
++        {label}
++        <select value={value} onChange={(e) => set(e.target.value)} className="mt-1 w-full rounded-xl border border-white/15 bg-[#1b2234] px-3 py-2 text-sm text-white">
++          {list.map((d, i) => (
++            <option key={d.deviceId} value={d.deviceId}>
++              {d.label || `${label} ${i + 1}`}
++            </option>
++          ))}
++        </select>
++      </label>
++    );
++  };
++
++  return (
++    <div className="mx-auto grid w-full max-w-5xl gap-6 p-4 lg:grid-cols-[1.4fr_1fr] lg:items-center lg:p-8">
++      <div>
++        <div className="relative aspect-video overflow-hidden rounded-3xl bg-black">
++          {hasCamera && cam ? (
++            <MediaView stream={media} muted mirror className="h-full w-full object-cover" />
++          ) : (
++            <div className="grid h-full place-items-center text-sm text-white/50">{ready ? "Camera off" : "Starting camera…"}</div>
++          )}
++          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-3">
++            <button type="button" onClick={() => setMic((v) => !v)} aria-pressed={!mic} aria-label={mic ? "Mute microphone" : "Unmute microphone"} className={`grid h-12 w-12 place-items-center rounded-full ${mic ? "bg-white/20" : "bg-rose-600"}`}>
++              {mic ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
++            </button>
++            <button type="button" onClick={() => setCam((v) => !v)} disabled={!hasCamera} aria-pressed={!cam} aria-label={cam ? "Turn camera off" : "Turn camera on"} className={`grid h-12 w-12 place-items-center rounded-full disabled:opacity-40 ${cam && hasCamera ? "bg-white/20" : "bg-rose-600"}`}>
++              {cam && hasCamera ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
++            </button>
++          </div>
++        </div>
++        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10" role="meter" aria-label="Microphone level" aria-valuenow={Math.round(level * 100)}>
++          <div className="h-full bg-emerald-400 transition-[width] duration-100" style={{ width: `${level * 100}%` }} />
++        </div>
++      </div>
++
++      <div className="space-y-4">
++        <div>
++          {info.isTest && <p className="mb-2 inline-block rounded-full bg-amber-300 px-3 py-1 text-xs font-bold text-black">Admin test call</p>}
++          <h1 className="font-display text-3xl font-extrabold tracking-tight">{info.title}</h1>
++          <p className="mt-1 text-sm text-white/70">
++            {info.selfName}, you're meeting {info.counterpartName}.
++          </p>
++          <p className="mt-1 text-sm text-white/50">
++            {when}
++            {startMs > now ? ` · starts in ${timeUntilLabel(startMs - now)}` : ""}
++          </p>
++        </div>
++        {picker("Microphone", "audioinput", micId, setMicId)}
++        {picker("Camera", "videoinput", camId, setCamId)}
++        {deviceNote && <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-sm text-amber-100">{deviceNote}</p>}
++        {(error || info.blockedReason) && (
++          <p role="alert" className="rounded-xl bg-rose-500/20 px-3 py-2 text-sm text-rose-100">
++            {error ?? info.blockedReason}
++          </p>
++        )}
++        <button
++          type="button"
++          disabled={!ready || joining}
++          onClick={() => {
++            handedOff.current = true;
++            onJoin({ media, mic: mic && !!media?.getAudioTracks().length, cam: cam && hasCamera });
++          }}
++          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-bold text-[#141b2b] disabled:opacity-50"
++        >
++          {joining && <Loader2 className="h-4 w-4 animate-spin" />}
++          Join call
++        </button>
++        <p className="text-center text-xs text-white/40">Edurack Video · Encrypted between your browsers</p>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/video/media-view.tsx b/src/components/video/media-view.tsx
+new file mode 100644
+index 0000000..23923f9
+--- /dev/null
++++ b/src/components/video/media-view.tsx
+@@ -0,0 +1,29 @@
++import { useEffect, useRef, useState } from "react";
++
++/** A <video> bound to a MediaStream, with a tap-to-play fallback when the browser blocks sound. */
++export function MediaView({ stream, muted, mirror, className }: { stream: MediaStream | null; muted?: boolean; mirror?: boolean; className?: string }) {
++  const ref = useRef<HTMLVideoElement>(null);
++  const [blocked, setBlocked] = useState(false);
++
++  useEffect(() => {
++    const video = ref.current;
++    if (!video) return;
++    video.srcObject = stream;
++    if (stream) void video.play().then(() => setBlocked(false)).catch((e) => setBlocked(e?.name === "NotAllowedError"));
++  }, [stream]);
++
++  return (
++    <>
++      <video ref={ref} autoPlay playsInline muted={muted} className={className} style={mirror ? { transform: "scaleX(-1)" } : undefined} />
++      {blocked && (
++        <button
++          type="button"
++          onClick={() => void ref.current?.play().then(() => setBlocked(false))}
++          className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black"
++        >
++          Tap to hear the call
++        </button>
++      )}
++    </>
++  );
++}
+diff --git a/src/components/video/use-call.ts b/src/components/video/use-call.ts
+new file mode 100644
+index 0000000..2b4f875
+--- /dev/null
++++ b/src/components/video/use-call.ts
+@@ -0,0 +1,235 @@
++// Runs one participant's side of a joined room: polling, signalling, media and chat.
++import { useCallback, useEffect, useRef, useState } from "react";
++import { joinCallRoom, leaveCallRoom, pollCallSignals, refreshCallIceServers, sendCallSignal } from "@/server-functions/video-call";
++import { supabase } from "@/lib/supabase";
++import { CallPeer, type CallStats, type PeerMessage } from "@/lib/webrtc-call";
++import type { SignalKind } from "@/lib/video-room-core";
++
++export type JoinedRoom = Awaited<ReturnType<typeof joinCallRoom>>;
++export type ChatLine = { id: string; mine: boolean; text: string; at: number };
++export type PeerFlags = { mic: boolean; cam: boolean; sharing: boolean; hand: boolean; audioOnly: boolean };
++export type EndReason = "left" | "ended" | "replaced" | "expired";
++
++export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream | null, initial: { mic: boolean; cam: boolean }, onEnd: (reason: EndReason) => void) {
++  const [mic, setMic] = useState(initial.mic);
++  const [cam, setCam] = useState(initial.cam);
++  const [screen, setScreen] = useState<MediaStream | null>(null);
++  const [hand, setHand] = useState(false);
++  const [audioOnly, setAudioOnly] = useState(false);
++  const [peerFlags, setPeerFlags] = useState<PeerFlags | null>(null);
++  const [remote, setRemote] = useState<MediaStream | null>(null);
++  const [connection, setConnection] = useState<RTCPeerConnectionState>("new");
++  const [peerPresent, setPeerPresent] = useState(false);
++  const [channelOpen, setChannelOpen] = useState(false);
++  const [chat, setChat] = useState<ChatLine[]>([]);
++  const [code, setCode] = useState<string | null>(null);
++  const [stats, setStats] = useState<CallStats | null>(null);
++  const [offline, setOffline] = useState(false);
++
++  const peer = useRef<CallPeer | null>(null);
++  const iceServers = useRef(joined.iceServers);
++  const peerGeneration = useRef(0);
++  const onEndRef = useRef(onEnd);
++  onEndRef.current = onEnd;
++  const finished = useRef(false);
++
++  const audioTrack = media?.getAudioTracks()[0] ?? null;
++  const cameraTrack = media?.getVideoTracks()[0] ?? null;
++  const screenTrack = screen?.getVideoTracks()[0] ?? null;
++  const videoOut = screenTrack ?? (cam && !audioOnly && !peerFlags?.audioOnly ? cameraTrack : null);
++  const tracks = useRef({ audio: audioTrack, video: videoOut });
++  tracks.current = { audio: audioTrack, video: videoOut };
++
++  const flags: PeerFlags = { mic: mic && !!audioTrack, cam: !!videoOut && !screenTrack, sharing: !!screenTrack, hand, audioOnly };
++  const flagsRef = useRef(flags);
++  flagsRef.current = flags;
++
++  useEffect(() => {
++    if (audioTrack) audioTrack.enabled = mic;
++  }, [audioTrack, mic]);
++  useEffect(() => {
++    if (cameraTrack) cameraTrack.enabled = cam && !audioOnly;
++  }, [cameraTrack, cam, audioOnly]);
++  useEffect(() => {
++    void peer.current?.setTrack("video", videoOut);
++  }, [videoOut]);
++  useEffect(() => {
++    peer.current?.send({ type: "state", ...flagsRef.current });
++  }, [mic, cam, screenTrack, hand, audioOnly, peerFlags?.audioOnly, channelOpen]);
++
++  const finish = useCallback((reason: EndReason) => {
++    if (finished.current) return;
++    finished.current = true;
++    peer.current?.close();
++    peer.current = null;
++    onEndRef.current(reason);
++  }, []);
++
++  // ── Signalling loop ────────────────────────────────────────────────
++  useEffect(() => {
++    finished.current = false;
++    let stopped = false;
++    let timer: ReturnType<typeof setTimeout>;
++    let polling = false;
++    let again = false;
++    let cursor = 0;
++    let state: RTCPeerConnectionState = "new";
++    // Sends go out one at a time so the other side sees them in order.
++    let outbox: Promise<unknown> = Promise.resolve();
++
++    const channel = supabase.channel(`video:${roomCode}`);
++    channel.on("broadcast", { event: "poke" }, () => void poll()).subscribe();
++    // Only over a live socket. When websockets are blocked, the other side's polling covers it.
++    const poke = () => {
++      if (channel.state === "joined") void channel.send({ type: "broadcast", event: "poke", payload: {} }).catch(() => {});
++    };
++
++    function signal(kind: SignalKind, payload: unknown, targetGeneration: number) {
++      const data = { roomTicket: joined.roomTicket, kind, targetGeneration, payload: JSON.stringify(payload) };
++      outbox = outbox.then(async () => {
++        for (let attempt = 0; attempt < 3 && !stopped; attempt++) {
++          try {
++            await sendCallSignal({ data });
++            poke();
++            return;
++          } catch {
++            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
++          }
++        }
++      });
++    }
++
++    function resetPeer(generation: number) {
++      peer.current?.close();
++      peerGeneration.current = generation;
++      state = "new";
++      setConnection("new");
++      setRemote(null);
++      setChannelOpen(false);
++      setPeerFlags(null);
++      setCode(null);
++      const next = new CallPeer({
++        role: joined.role,
++        iceServers: iceServers.current,
++        relayOnly: joined.forceTurnRelay,
++        audioTrack: tracks.current.audio,
++        videoTrack: tracks.current.video,
++        signal: (kind, payload) => signal(kind, payload, generation),
++        onRemoteTracks: setRemote,
++        onConnectionState: (s) => {
++          state = s;
++          setConnection(s);
++        },
++        onChannel: setChannelOpen,
++        onFingerprint: setCode,
++        onMessage: (m: PeerMessage) => {
++          if (m.type === "chat") setChat((c) => [...c, { id: m.id, mine: false, text: String(m.text).slice(0, 2000), at: m.at }]);
++          else setPeerFlags({ mic: m.mic, cam: m.cam, sharing: m.sharing, hand: m.hand, audioOnly: m.audioOnly });
++        },
++      });
++      peer.current = next;
++      next.start();
++    }
++
++    async function poll() {
++      if (stopped) return;
++      if (polling) {
++        again = true;
++        return;
++      }
++      polling = true;
++      clearTimeout(timer);
++      try {
++        const res = await pollCallSignals({ data: { roomTicket: joined.roomTicket, afterSeq: cursor } });
++        if (stopped) return;
++        setOffline(false);
++        if (res.state !== "live") return finish(res.state);
++        setPeerPresent(res.peerPresent);
++        if (res.peerGeneration > 0 && res.peerGeneration !== peerGeneration.current) resetPeer(res.peerGeneration);
++        for (const s of res.signals) {
++          cursor = Math.max(cursor, s.seq);
++          void peer.current?.receive(s.kind, JSON.parse(s.payload));
++        }
++      } catch (err) {
++        if (err instanceof Error && /session expired/i.test(err.message)) return finish("expired");
++        setOffline(true);
++      } finally {
++        polling = false;
++        if (!stopped && !finished.current) {
++          // Quick while negotiating (works even if websockets are blocked), slow once connected.
++          timer = setTimeout(poll, again ? 0 : state === "connected" ? 4000 : 1200);
++          again = false;
++        }
++      }
++    }
++
++    const online = () => peer.current?.restartIce();
++    const bye = () => void leaveCallRoom({ data: { roomTicket: joined.roomTicket } }).catch(() => {});
++    window.addEventListener("online", online);
++    window.addEventListener("pagehide", bye);
++    void poll();
++
++    const statsTimer = setInterval(() => {
++      void peer.current?.stats().then(setStats).catch(() => {});
++    }, 2000);
++    // Credentials last 4 hours; refresh well before that for long-running tabs.
++    const iceTimer = setInterval(() => {
++      void refreshCallIceServers({ data: { roomTicket: joined.roomTicket } })
++        .then((r) => {
++          if (!r.turnAvailable) return;
++          iceServers.current = r.iceServers;
++          peer.current?.setIceServers(r.iceServers);
++        })
++        .catch(() => {});
++    }, 60 * 60_000);
++
++    return () => {
++      stopped = true;
++      clearTimeout(timer);
++      clearInterval(statsTimer);
++      clearInterval(iceTimer);
++      window.removeEventListener("online", online);
++      window.removeEventListener("pagehide", bye);
++      void supabase.removeChannel(channel);
++      peer.current?.close();
++      peer.current = null;
++      peerGeneration.current = 0;
++    };
++  }, [joined, roomCode, finish]);
++
++  // Release the screen capture if the call ends while sharing.
++  useEffect(() => () => screen?.getTracks().forEach((t) => t.stop()), [screen]);
++
++  async function toggleShare() {
++    if (screen) return setScreen(null);
++    try {
++      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
++      stream.getVideoTracks()[0].onended = () => setScreen(null);
++      setScreen(stream);
++    } catch {
++      // the picker was dismissed
++    }
++  }
++
++  function sendChat(text: string): boolean {
++    const line = { id: crypto.randomUUID(), text: text.trim().slice(0, 2000), at: Date.now() };
++    if (!line.text || !peer.current?.send({ type: "chat", ...line })) return false;
++    setChat((c) => [...c, { ...line, mine: true }]);
++    return true;
++  }
++
++  async function leave(endForAll: boolean) {
++    try {
++      await leaveCallRoom({ data: { roomTicket: joined.roomTicket, endForAll } });
++    } catch {
++      // leaving must always work
++    }
++    finish(endForAll ? "ended" : "left");
++  }
++
++  return {
++    mic, setMic, cam, setCam, hand, setHand, audioOnly, setAudioOnly, screen, toggleShare,
++    remote, connection, peerPresent, peerFlags, channelOpen, chat, sendChat, code, stats, offline, leave,
++    hasAudio: !!audioTrack, hasCamera: !!cameraTrack,
++  };
++}
+diff --git a/src/lib/admin-sections.ts b/src/lib/admin-sections.ts
+index 36de84e..5528cb4 100644
+--- a/src/lib/admin-sections.ts
++++ b/src/lib/admin-sections.ts
+@@ -74,6 +74,7 @@ export const adminSections = [
+       { key: "interns", label: "Interns", terms: "intern applications hire" },
+       { key: "internTrials", label: "Intern trials", terms: "pre hire sample tasks" },
+       { key: "team", label: "Team", terms: "admin staff activity" },
++      { key: "videoTest", label: "Video Call Lab", terms: "video call webrtc cloudflare turn test mentorship" },
+     ],
+   },
+   {
+diff --git a/src/lib/analytics-policy.ts b/src/lib/analytics-policy.ts
+index e64d481..659355a 100644
+--- a/src/lib/analytics-policy.ts
++++ b/src/lib/analytics-policy.ts
+@@ -3,10 +3,10 @@
+ // Edurack's students are often teenagers, and some pages show other people's personal data or contain
+ // links that shouldn't be copied around. Two tiers:
+ //   NO_CAPTURE: nothing is sent at all (staff/mentor/partner portals and mentor onboarding, which holds documents,
+-//   and /pay, whose address holds a payment-link token).
++//   and /pay, whose address holds a payment-link token, and /call, a private video room).
+ //   NO_REPLAY : normal events are fine, but the screen is never recorded (sign-in, profile, purchases,
+ //               booked sessions with their join links, support tickets, private notes, application forms).
+-export const NO_CAPTURE_PREFIXES = ["/admin", "/promoter", "/intern", "/mentor/dashboard", "/mentor-onboarding", "/pay"] as const;
++export const NO_CAPTURE_PREFIXES = ["/admin", "/promoter", "/intern", "/mentor/dashboard", "/mentor-onboarding", "/pay", "/call"] as const;
+ export const NO_REPLAY_PREFIXES = ["/auth", "/login", "/forgot-password", "/profile", "/purchases", "/my-sessions", "/tickets", "/notebook", "/join-mentor", "/join-intern"] as const;
+ 
+ const matches = (path: string, prefixes: readonly string[]) => prefixes.some((p) => path === p || path.startsWith(`${p}/`));
+diff --git a/src/lib/call-link.ts b/src/lib/call-link.ts
+new file mode 100644
+index 0000000..90a4438
+--- /dev/null
++++ b/src/lib/call-link.ts
+@@ -0,0 +1,12 @@
++/** The in-app path when a meeting link points at an Edurack call room, otherwise null. */
++export function edurackCallPath(link: string | null | undefined): string | null {
++  if (!link) return null;
++  try {
++    const url = new URL(link, "https://www.edurack.in");
++    const ours =
++      /^(www\.)?edurack\.in$/.test(url.hostname) || (typeof window !== "undefined" && url.host === window.location.host);
++    return ours && /^\/call\/[A-Za-z0-9_-]{16,64}$/.test(url.pathname) ? url.pathname : null;
++  } catch {
++    return null;
++  }
++}
+diff --git a/src/lib/email-templates.ts b/src/lib/email-templates.ts
+index f537584..a276e38 100644
+--- a/src/lib/email-templates.ts
++++ b/src/lib/email-templates.ts
+@@ -332,6 +332,7 @@ export function sessionBookingConfirmationEmailHtml(params: {
+   title: string;
+   date: string;
+   startTime: string;
++  meetingLink?: string | null;
+ }): string {
+   const body = `
+     ${emailBadge("Session booked", BRAND.mintSoft)}
+@@ -342,9 +343,16 @@ export function sessionBookingConfirmationEmailHtml(params: {
+       Hi ${params.studentName}, your session <strong style="color: ${BRAND.text};">${params.title}</strong> is confirmed for
+       <strong style="color: ${BRAND.text};">${formatSessionTime(params.date, params.startTime)}</strong>.
+     </p>
+-    <p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
++    ${
++      params.meetingLink
++        ? `${emailButton(params.meetingLink, "Join on Edurack")}
++    <p style="margin: 12px 0 0 0; font-family: ${FONT_STACK}; font-size: 13px; line-height: 20px; color: ${BRAND.muted};">
++      The room opens 15 minutes before your session. Sign in with the account you booked with.
++    </p>`
++        : `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
+       You'll get the meeting link before it starts — check "My Sessions" on your dashboard.
+-    </p>
++    </p>`
++    }
+   `;
+   return emailLayout({ previewText: `Confirmed: ${params.title} with ${params.mentorName}`, bodyHtml: body });
+ }
+@@ -356,6 +364,7 @@ export function sessionBookingNotificationEmailHtml(params: {
+   title: string;
+   date: string;
+   startTime: string;
++  meetingLink?: string | null;
+ }): string {
+   const body = `
+     ${emailBadge("New booking", BRAND.skySoft)}
+@@ -366,9 +375,13 @@ export function sessionBookingNotificationEmailHtml(params: {
+       Hi ${params.mentorName}, you have a new session booked for
+       <strong style="color: ${BRAND.text};">${formatSessionTime(params.date, params.startTime)}</strong>.
+     </p>
+-    <p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
++    ${
++      params.meetingLink
++        ? emailButton(params.meetingLink, "Open the video room")
++        : `<p style="margin: 0; font-family: ${FONT_STACK}; font-size: 14px; line-height: 21px; color: ${BRAND.muted};">
+       Add a meeting link from your Sessions tab before it starts.
+-    </p>
++    </p>`
++    }
+   `;
+   return emailLayout({ previewText: `New booking: ${params.studentName} — ${params.title}`, bodyHtml: body });
+ }
+diff --git a/src/lib/payment-core.ts b/src/lib/payment-core.ts
+index 921e2e2..9f26169 100644
+--- a/src/lib/payment-core.ts
++++ b/src/lib/payment-core.ts
+@@ -191,6 +191,23 @@ export async function createSessionBookingRecord(params: {
+     throw new Error(insertErr.message);
+   }
+ 
++  // A 1:1 booking gets its Edurack video room now. Best effort: the booking (and the
++  // money taken for it) stands even if this fails, and the mentor can add a link later.
++  let meetingLink: string | null = null;
++  if ((offering.capacity ?? 1) === 1) {
++    try {
++      const video = await import("@/lib/video-room-server");
++      if (video.autoProvisionEnabled()) {
++        const link = await video.ensureBookingVideoRoom(booking.id);
++        const { error } = await supabase.from("mentor_session_bookings").update({ meeting_link: link }).eq("id", booking.id);
++        if (error) throw new Error(error.message);
++        meetingLink = link;
++      }
++    } catch (err) {
++      console.error(`[createSessionBookingRecord] video room failed for booking=${booking.id}:`, err);
++    }
++  }
++
+   const mentorInfo = await lookupMentorPublicInfo(offering.mentor_id);
+   // The two emails are independent and best-effort — send them concurrently so
+   // the student isn't waiting on two mail round trips back to back.
+@@ -207,6 +224,7 @@ export async function createSessionBookingRecord(params: {
+             title: offering.title,
+             date: params.date,
+             startTime: params.startTime,
++            meetingLink,
+           }),
+         });
+       } catch (err) {
+@@ -225,6 +243,7 @@ export async function createSessionBookingRecord(params: {
+             title: offering.title,
+             date: params.date,
+             startTime: params.startTime,
++            meetingLink,
+           }),
+         });
+       } catch (err) {
+diff --git a/src/lib/video-room-core.ts b/src/lib/video-room-core.ts
+new file mode 100644
+index 0000000..39d80f5
+--- /dev/null
++++ b/src/lib/video-room-core.ts
+@@ -0,0 +1,98 @@
++// Rules for 1:1 video rooms: who may join, when, and what a signed token says.
++// No database or framework imports, so tests can exercise them directly.
++// node:crypto is imported lazily (see mentor-auth.ts for why).
++import { JOIN_OPENS_MINUTES_BEFORE } from "./session-time";
++
++export type CallRole = "mentor" | "student";
++export type CallSourceType = "booking" | "batch_one_on_one" | "admin_test";
++export type SignalKind = "offer" | "answer" | "ice" | "restart";
++
++export const CALL_GRACE_MINUTES = 45;
++/** A participant who hasn't polled for this long is shown as not in the room. */
++export const PRESENCE_WINDOW_MS = 45_000;
++export const TEST_TOKEN_TTL_MS = 4 * 60 * 60_000;
++export const MAX_SIGNAL_BYTES = 64 * 1024;
++
++export const otherRole = (r: CallRole): CallRole => (r === "mentor" ? "student" : "mentor");
++
++/** Batch sessions store a datetime-local string with no zone ("2026-12-26T17:00"): that is India time. */
++export function parseScheduledAt(value: string): Date {
++  const zoned = /(z|[+-]\d{2}:?\d{2})$/i.test(value);
++  return new Date(zoned ? value : `${value}+05:30`);
++}
++
++export type CallSchedule = {
++  sourceType: CallSourceType;
++  startAt: Date;
++  endAt: Date;
++  /** Status of the booking or batch session; null for admin tests. */
++  sourceStatus: string | null;
++};
++
++/** Why this room can't be joined right now, or null when it can. */
++export function joinBlockReason(s: CallSchedule, now: Date = new Date()): string | null {
++  if (s.sourceType === "admin_test") return null;
++  if (s.sourceStatus === "cancelled") return "This session was cancelled.";
++  if (s.sourceStatus === "completed") return "This session has been marked complete.";
++  if (s.sourceStatus === "no_show") return "This session was closed as missed.";
++  if (Number.isNaN(s.startAt.getTime())) return "This session has no valid start time.";
++  if (now.getTime() < s.startAt.getTime() - JOIN_OPENS_MINUTES_BEFORE * 60_000)
++    return `The room opens ${JOIN_OPENS_MINUTES_BEFORE} minutes before the session starts.`;
++  if (now.getTime() > s.endAt.getTime() + CALL_GRACE_MINUTES * 60_000) return "This session has ended.";
++  return null;
++}
++
++/**
++ * The role a verified identity has in a real session room. Admin test rooms are
++ * never matched here: they are entered only with a signed test token.
++ */
++export function roleForIdentity(
++  room: { sourceType: CallSourceType; mentorId: string | null; studentUid: string | null },
++  identity: { mentorId?: string | null; studentUid?: string | null },
++): CallRole | null {
++  if (room.sourceType === "admin_test") return null;
++  if (identity.mentorId && identity.mentorId === room.mentorId) return "mentor";
++  if (identity.studentUid && identity.studentUid === room.studentUid) return "student";
++  return null;
++}
++
++export function videoSecret(env: Record<string, string | undefined> = process.env): string {
++  if (env.VIDEO_ROOM_SECRET) return env.VIDEO_ROOM_SECRET;
++  if (env.NODE_ENV === "development" || env.NODE_ENV === "test") return "edurack-local-video-secret";
++  throw new Error("Server misconfigured: VIDEO_ROOM_SECRET is not set");
++}
++
++export type RoomTicket = { roomId: string; role: CallRole; generation: number; displayName: string; isTest: boolean; exp: number };
++export type TestToken = { roomId: string; role: CallRole; exp: number };
++type TokenUse = "ticket" | "test";
++
++// The use is part of the signed bytes, so a test link can never pass as a room ticket.
++async function hmac(use: TokenUse, body: string, secret: string) {
++  const { createHmac } = await import("node:crypto");
++  return createHmac("sha256", secret).update(`${use}.${body}`).digest();
++}
++
++async function sign(use: TokenUse, payload: object, secret: string): Promise<string> {
++  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
++  return `${body}.${(await hmac(use, body, secret)).toString("base64url")}`;
++}
++
++async function verify<T extends { exp: number }>(use: TokenUse, token: string, secret: string, now: number): Promise<T | null> {
++  const [body, signature, extra] = String(token).split(".");
++  if (!body || !signature || extra !== undefined) return null;
++  const { timingSafeEqual } = await import("node:crypto");
++  const given = Buffer.from(signature, "base64url");
++  const expected = await hmac(use, body, secret);
++  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
++  try {
++    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T;
++    return typeof payload.exp === "number" && payload.exp > now ? payload : null;
++  } catch {
++    return null;
++  }
++}
++
++export const signRoomTicket = (p: RoomTicket, secret = videoSecret()) => sign("ticket", p, secret);
++export const verifyRoomTicket = (t: string, secret = videoSecret(), now = Date.now()) => verify<RoomTicket>("ticket", t, secret, now);
++export const signTestToken = (p: TestToken, secret = videoSecret()) => sign("test", p, secret);
++export const verifyTestToken = (t: string, secret = videoSecret(), now = Date.now()) => verify<TestToken>("test", t, secret, now);
+diff --git a/src/lib/video-room-server.ts b/src/lib/video-room-server.ts
+new file mode 100644
+index 0000000..0de4ee9
+--- /dev/null
++++ b/src/lib/video-room-server.ts
+@@ -0,0 +1,155 @@
++// SERVER-ONLY. Video rooms: storage, provisioning, and the session each room belongs to.
++// Import this with `await import(...)` inside server handlers.
++import { contentDb } from "@/lib/content-db";
++import { supabase } from "@/lib/supabase";
++import { getDb } from "@/lib/mongo";
++import { SITE_URL } from "@/lib/seo";
++import { slotEnd, slotStart } from "@/lib/session-time";
++import { parseScheduledAt, videoSecret, type CallSchedule, type CallSourceType } from "@/lib/video-room-core";
++import { turnConfigured } from "@/lib/video-turn";
++
++export type RoomRow = {
++  id: string;
++  room_code: string;
++  source_type: CallSourceType;
++  booking_id: string | null;
++  batch_session_id: string | null;
++  title: string;
++  duration_minutes: number;
++  scheduled_start_at: Date;
++  scheduled_end_at: Date;
++  status: "scheduled" | "live" | "ended" | "cancelled";
++  mentor_generation: number;
++  student_generation: number;
++  mentor_seen_at: Date | null;
++  student_seen_at: Date | null;
++  mentor_joined_at: Date | null;
++  student_joined_at: Date | null;
++  force_turn_relay: boolean;
++  created_at: Date;
++};
++
++export async function query<T = Record<string, any>>(sql: string, args: unknown[] = []): Promise<T[]> {
++  return (await (await contentDb()).query(sql, args)).rows as T[];
++}
++
++export const callUrl = (roomCode: string) => `${SITE_URL}/call/${roomCode}`;
++
++export async function newRoomCode() {
++  return (await import("node:crypto")).randomBytes(16).toString("base64url");
++}
++
++/** New bookings get an Edurack room only once both Cloudflare and the room secret are set up. */
++export function autoProvisionEnabled(): boolean {
++  if (process.env.VIDEO_AUTO_PROVISION === "off" || !turnConfigured()) return false;
++  try {
++    videoSecret();
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++export async function findRoomByCode(roomCode: string): Promise<RoomRow | null> {
++  if (!/^[A-Za-z0-9_-]{16,64}$/.test(roomCode)) return null;
++  return (await query<RoomRow>("select * from edurack_video.rooms where room_code = $1", [roomCode]))[0] ?? null;
++}
++
++/** Idempotent: one room per booking or batch session. */
++async function ensureRoom(column: "booking_id" | "batch_session_id", value: string, sourceType: CallSourceType): Promise<string> {
++  const rows = await query<{ room_code: string }>(
++    `insert into edurack_video.rooms (room_code, source_type, ${column}) values ($1, $2, $3)
++     on conflict (${column}) where ${column} is not null do update set ${column} = excluded.${column}
++     returning room_code`,
++    [await newRoomCode(), sourceType, value],
++  );
++  return rows[0].room_code;
++}
++
++export async function ensureBookingVideoRoom(bookingId: string): Promise<string> {
++  return callUrl(await ensureRoom("booking_id", bookingId, "booking"));
++}
++
++export async function ensureBatchOneOnOneVideoRoom(sessionId: string): Promise<string> {
++  return callUrl(await ensureRoom("batch_session_id", sessionId, "batch_one_on_one"));
++}
++
++/** Gives a booking a fresh link; the old one stops working. */
++export async function regenerateBookingVideoRoom(bookingId: string): Promise<string> {
++  const rows = await query<{ room_code: string }>(
++    "update edurack_video.rooms set room_code = $1 where booking_id = $2 returning room_code",
++    [await newRoomCode(), bookingId],
++  );
++  return rows[0] ? callUrl(rows[0].room_code) : ensureBookingVideoRoom(bookingId);
++}
++
++export type CallSource = CallSchedule & {
++  title: string;
++  mentorId: string | null;
++  studentUid: string | null;
++  mentorName: string;
++  studentName: string;
++};
++
++async function mentorName(mentorId: string): Promise<string> {
++  const { ObjectId } = await import("mongodb");
++  if (!ObjectId.isValid(mentorId)) return "Mentor";
++  const m = await (await getDb()).collection("mentors").findOne({ _id: new ObjectId(mentorId) }, { projection: { name: 1 } });
++  return (m?.name as string) || "Mentor";
++}
++
++/** The live booking or batch session is the authority on who and when; the room row only holds the link. */
++export async function loadCallSource(room: RoomRow): Promise<CallSource> {
++  if (room.source_type === "booking") {
++    const { data: b, error } = await supabase
++      .from("mentor_session_bookings")
++      .select("*, mentor_session_offerings(title)")
++      .eq("id", room.booking_id)
++      .maybeSingle();
++    if (error) throw new Error(error.message);
++    if (!b) throw new Error("This booking no longer exists.");
++    return {
++      sourceType: "booking",
++      startAt: slotStart(b.session_date, b.start_time),
++      endAt: slotEnd(b.session_date, b.start_time, b.duration_minutes),
++      sourceStatus: b.status,
++      title: b.mentor_session_offerings?.title ?? "1:1 mentor session",
++      mentorId: b.mentor_id,
++      studentUid: b.student_uid,
++      mentorName: await mentorName(b.mentor_id),
++      studentName: b.student_name || "Student",
++    };
++  }
++
++  if (room.source_type === "batch_one_on_one") {
++    const { ObjectId } = await import("mongodb");
++    const db = await getDb();
++    const s = await db.collection("mentorshipSessions").findOne({ _id: new ObjectId(room.batch_session_id as string), track: "OneOnOne" });
++    if (!s) throw new Error("This session no longer exists.");
++    const profile = await db.collection("profiles").findOne({ uid: s.studentUid }, { projection: { fullName: 1 } });
++    const startAt = parseScheduledAt(s.scheduledAt as string);
++    return {
++      sourceType: "batch_one_on_one",
++      startAt,
++      endAt: new Date(startAt.getTime() + Number(s.durationMinutes || 30) * 60_000),
++      sourceStatus: s.status as string,
++      title: "1:1 mentorship",
++      mentorId: s.mentorId as string,
++      studentUid: s.studentUid as string,
++      mentorName: await mentorName(s.mentorId as string),
++      studentName: (profile?.fullName as string) || "Student",
++    };
++  }
++
++  return {
++    sourceType: "admin_test",
++    startAt: new Date(room.scheduled_start_at),
++    endAt: new Date(room.scheduled_end_at),
++    sourceStatus: null,
++    title: room.title,
++    mentorId: null,
++    studentUid: null,
++    mentorName: "Test mentor",
++    studentName: "Test student",
++  };
++}
+diff --git a/src/lib/video-turn.ts b/src/lib/video-turn.ts
+new file mode 100644
+index 0000000..3305a6a
+--- /dev/null
++++ b/src/lib/video-turn.ts
+@@ -0,0 +1,49 @@
++// SERVER-ONLY. Short-lived ICE credentials from Cloudflare Realtime TURN.
++
++export type IceServer = { urls: string[]; username?: string; credential?: string };
++
++export const STUN_ONLY: IceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
++export const TURN_TTL_SECONDS = 4 * 60 * 60;
++
++export const turnConfigured = () => Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
++
++/** Browsers block port 53, and an ICE URL on it only adds a timeout. */
++export function normalizeIceServers(raw: unknown): IceServer[] {
++  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
++  return list
++    .map((s: any) => ({
++      urls: ([] as string[]).concat(s?.urls ?? []).filter((u) => typeof u === "string" && !/:53(\?|$)/.test(u)),
++      ...(s?.username ? { username: String(s.username), credential: String(s.credential ?? "") } : {}),
++    }))
++    .filter((s) => s.urls.length > 0);
++}
++
++export async function fetchCloudflareIceServers(
++  opts: { customIdentifier?: string; ttlSeconds?: number } = {},
++  fetcher: typeof fetch = fetch,
++): Promise<{ iceServers: IceServer[]; expiresAt: number }> {
++  const keyId = process.env.CLOUDFLARE_TURN_KEY_ID;
++  const apiToken = process.env.CLOUDFLARE_TURN_API_TOKEN;
++  if (!keyId || !apiToken) throw new Error("Cloudflare TURN isn't configured: set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN.");
++
++  const ttl = Math.min(Math.max(opts.ttlSeconds ?? TURN_TTL_SECONDS, 60), 48 * 60 * 60);
++  const call = (body: object) =>
++    fetcher(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`, {
++      method: "POST",
++      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
++      body: JSON.stringify(body),
++      signal: AbortSignal.timeout(8000),
++    });
++
++  let res = await call({ ttl, ...(opts.customIdentifier ? { customIdentifier: opts.customIdentifier } : {}) });
++  // The identifier is only a usage tag; never lose the call over it.
++  if (res.status === 400 && opts.customIdentifier) res = await call({ ttl });
++  if (!res.ok) {
++    const hint = res.status === 401 || res.status === 403 || res.status === 404 ? " Check the TURN key ID and API token." : "";
++    throw new Error(`Cloudflare TURN refused the request (HTTP ${res.status}).${hint}`);
++  }
++  const data = (await res.json()) as { iceServers?: unknown };
++  const iceServers = normalizeIceServers(data.iceServers);
++  if (!iceServers.some((s) => s.username)) throw new Error("Cloudflare TURN returned no TURN credentials.");
++  return { iceServers, expiresAt: Date.now() + ttl * 1000 };
++}
+diff --git a/src/lib/webrtc-call.ts b/src/lib/webrtc-call.ts
+new file mode 100644
+index 0000000..b2eed66
+--- /dev/null
++++ b/src/lib/webrtc-call.ts
+@@ -0,0 +1,236 @@
++// One browser-to-browser WebRTC connection. Signalling is supplied by the caller.
++//
++// Only the mentor side ever creates offers, so the two sides can't collide however
++// close together they join. The student asks for an ICE restart with a "restart" signal.
++// A peer that rejoins gets a brand new CallPeer on both sides.
++import type { CallRole, SignalKind } from "./video-room-core";
++
++export type PeerMessage =
++  | { type: "chat"; id: string; text: string; at: number }
++  | { type: "state"; mic: boolean; cam: boolean; sharing: boolean; hand: boolean; audioOnly: boolean };
++
++export type CallStats = {
++  candidateType: "host" | "srflx" | "prflx" | "relay" | "unknown";
++  protocol: "udp" | "tcp" | "tls" | "unknown";
++  rttMs: number | null;
++  lossPercent: number | null;
++  sendKbps: number | null;
++  receiveKbps: number | null;
++  video: string | null;
++};
++
++export type PeerOptions = {
++  role: CallRole;
++  iceServers: RTCIceServer[];
++  relayOnly: boolean;
++  audioTrack: MediaStreamTrack | null;
++  videoTrack: MediaStreamTrack | null;
++  signal: (kind: SignalKind, payload: unknown) => void;
++  onRemoteTracks: (stream: MediaStream) => void;
++  onConnectionState: (state: RTCPeerConnectionState) => void;
++  onChannel: (open: boolean) => void;
++  onMessage: (message: PeerMessage) => void;
++  onFingerprint: (code: string) => void;
++};
++
++const VIDEO_MAX_BITRATE = 1_500_000;
++
++/** The DTLS certificate fingerprints of both ends, hashed into a short code both people can compare. */
++export async function safetyCode(localSdp: string, remoteSdp: string): Promise<string | null> {
++  const prints = [localSdp, remoteSdp].map((sdp) => /a=fingerprint:\s*(\S+ \S+)/i.exec(sdp)?.[1]?.toUpperCase());
++  if (!prints[0] || !prints[1]) return null;
++  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(prints.sort().join("|"))));
++  const hex = Array.from(bytes.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
++  return `${hex.slice(0, 4)} ${hex.slice(4)}`;
++}
++
++export class CallPeer {
++  private pc: RTCPeerConnection;
++  private channel: RTCDataChannel;
++  private queue: Promise<void> = Promise.resolve();
++  private pendingIce: RTCIceCandidateInit[] = [];
++  private tracks: { audio: MediaStreamTrack | null; video: MediaStreamTrack | null };
++  private remote = new MediaStream();
++  private closed = false;
++  private restartTimer: ReturnType<typeof setTimeout> | null = null;
++  private lastBytes: { at: number; sent: number; received: number; lost: number; packets: number } | null = null;
++
++  constructor(private opts: PeerOptions) {
++    this.tracks = { audio: opts.audioTrack, video: opts.videoTrack };
++    this.pc = new RTCPeerConnection({ iceServers: opts.iceServers, iceTransportPolicy: opts.relayOnly ? "relay" : "all" });
++    this.channel = this.pc.createDataChannel("edurack-chat", { negotiated: true, id: 0, ordered: true });
++    this.channel.onopen = () => opts.onChannel(true);
++    this.channel.onclose = () => !this.closed && opts.onChannel(false);
++    this.channel.onmessage = (e) => {
++      try {
++        const m = JSON.parse(String(e.data)) as PeerMessage;
++        if (m.type === "chat" || m.type === "state") opts.onMessage(m);
++      } catch {
++        // ignore anything that isn't ours
++      }
++    };
++    this.pc.onicecandidate = (e) => e.candidate && opts.signal("ice", e.candidate.toJSON());
++    this.pc.ontrack = (e) => {
++      for (const t of this.remote.getTracks()) if (t.kind === e.track.kind && t !== e.track) this.remote.removeTrack(t);
++      this.remote.addTrack(e.track);
++      opts.onRemoteTracks(new MediaStream(this.remote.getTracks()));
++    };
++    this.pc.onconnectionstatechange = () => {
++      const state = this.pc.connectionState;
++      opts.onConnectionState(state);
++      if (this.restartTimer) clearTimeout(this.restartTimer);
++      this.restartTimer = null;
++      if (state === "failed") this.restartIce();
++      // "disconnected" often heals itself; give it a few seconds first.
++      if (state === "disconnected") this.restartTimer = setTimeout(() => this.restartIce(), 5000);
++      if (state === "connected") {
++        void this.limitVideo();
++        void this.publishSafetyCode();
++      }
++    };
++  }
++
++  start() {
++    if (this.opts.role !== "mentor") return;
++    for (const kind of ["audio", "video"] as const) {
++      const transceiver = this.pc.addTransceiver(kind, { direction: "sendrecv" });
++      const track = this.tracks[kind];
++      if (track) void transceiver.sender.replaceTrack(track);
++    }
++    this.enqueue(() => this.offer());
++  }
++
++  private enqueue(task: () => Promise<void>) {
++    this.queue = this.queue
++      .then(() => (this.closed ? undefined : task()))
++      .catch((err) => console.warn("[call] negotiation step failed", err));
++    return this.queue;
++  }
++
++  private async offer(iceRestart = false) {
++    await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart }));
++    this.opts.signal("offer", { type: "offer", sdp: this.pc.localDescription!.sdp });
++  }
++
++  restartIce() {
++    if (this.closed) return;
++    if (this.opts.role === "mentor") void this.enqueue(() => this.offer(true));
++    else this.opts.signal("restart", {});
++  }
++
++  /** Signals are applied strictly in the order they were sent. */
++  receive(kind: SignalKind, payload: any) {
++    return this.enqueue(async () => {
++      if (kind === "restart") {
++        if (this.opts.role === "mentor") await this.offer(true);
++        return;
++      }
++      if (kind === "ice") {
++        if (!this.pc.remoteDescription) this.pendingIce.push(payload);
++        else await this.pc.addIceCandidate(payload).catch(() => {});
++        return;
++      }
++      if (kind === "answer" && this.pc.signalingState !== "have-local-offer") return;
++      if (kind === "offer" && this.opts.role === "mentor") return;
++      await this.pc.setRemoteDescription(payload);
++      for (const c of this.pendingIce.splice(0)) await this.pc.addIceCandidate(c).catch(() => {});
++      if (kind === "offer") {
++        for (const transceiver of this.pc.getTransceivers()) {
++          const k = transceiver.receiver.track.kind as "audio" | "video";
++          transceiver.direction = "sendrecv";
++          await transceiver.sender.replaceTrack(this.tracks[k]);
++        }
++        await this.pc.setLocalDescription(await this.pc.createAnswer());
++        this.opts.signal("answer", { type: "answer", sdp: this.pc.localDescription!.sdp });
++      }
++    });
++  }
++
++  private sender(kind: "audio" | "video") {
++    return this.pc.getTransceivers().find((t) => t.receiver.track.kind === kind)?.sender;
++  }
++
++  /** Swaps camera, screen or microphone without renegotiating. */
++  async setTrack(kind: "audio" | "video", track: MediaStreamTrack | null) {
++    this.tracks[kind] = track;
++    await this.sender(kind)?.replaceTrack(track).catch((err) => console.warn("[call] replaceTrack failed", err));
++  }
++
++  private async limitVideo() {
++    const sender = this.sender("video");
++    if (!sender) return;
++    const params = sender.getParameters();
++    if (!params.encodings?.length) return;
++    params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
++    await sender.setParameters(params).catch(() => {});
++  }
++
++  private async publishSafetyCode() {
++    const code = await safetyCode(this.pc.localDescription?.sdp ?? "", this.pc.remoteDescription?.sdp ?? "");
++    if (code && !this.closed) this.opts.onFingerprint(code);
++  }
++
++  send(message: PeerMessage): boolean {
++    if (this.channel.readyState !== "open") return false;
++    this.channel.send(JSON.stringify(message));
++    return true;
++  }
++
++  async stats(): Promise<CallStats> {
++    const report = await this.pc.getStats();
++    const all = Array.from(report.values()) as any[];
++    const transport = all.find((s) => s.type === "transport" && s.selectedCandidatePairId);
++    const pair: any =
++      (transport && report.get(transport.selectedCandidatePairId)) ||
++      all.find((s) => s.type === "candidate-pair" && s.nominated && s.state === "succeeded");
++    const local: any = pair && report.get(pair.localCandidateId);
++    const remoteCandidate: any = pair && report.get(pair.remoteCandidateId);
++    // Relayed if either end is: with one side forced onto TURN the other may report host.
++    const relayed = local?.candidateType === "relay" || remoteCandidate?.candidateType === "relay";
++
++    let sent = 0;
++    let received = 0;
++    let lost = 0;
++    let packets = 0;
++    let video: string | null = null;
++    for (const s of all) {
++      if (s.type === "outbound-rtp") sent += s.bytesSent ?? 0;
++      if (s.type === "inbound-rtp") {
++        received += s.bytesReceived ?? 0;
++        lost += s.packetsLost ?? 0;
++        packets += s.packetsReceived ?? 0;
++        if (s.kind === "video" && s.frameWidth) video = `${s.frameWidth}×${s.frameHeight} @ ${Math.round(s.framesPerSecond ?? 0)} fps`;
++      }
++    }
++    const now = Date.now();
++    const prev = this.lastBytes;
++    this.lastBytes = { at: now, sent, received, lost, packets };
++    const kbps = (bytes: number) => (prev ? Math.max(0, Math.round((bytes * 8) / (now - prev.at))) : null);
++    const newPackets = prev ? packets - prev.packets + (lost - prev.lost) : 0;
++
++    return {
++      candidateType: relayed ? "relay" : (local?.candidateType ?? "unknown"),
++      protocol: local?.relayProtocol ?? local?.protocol ?? "unknown",
++      rttMs: pair?.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
++      lossPercent: prev && newPackets > 0 ? Math.max(0, Math.round(((lost - prev.lost) / newPackets) * 1000) / 10) : null,
++      sendKbps: prev ? kbps(sent - prev.sent) : null,
++      receiveKbps: prev ? kbps(received - prev.received) : null,
++      video,
++    };
++  }
++
++  setIceServers(iceServers: RTCIceServer[]) {
++    try {
++      this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers });
++    } catch (err) {
++      console.warn("[call] could not refresh ICE servers", err);
++    }
++  }
++
++  close() {
++    this.closed = true;
++    if (this.restartTimer) clearTimeout(this.restartTimer);
++    this.channel.close();
++    this.pc.close();
++  }
++}
+diff --git a/src/routeTree.gen.ts b/src/routeTree.gen.ts
+index 6414759..ea389dd 100644
+--- a/src/routeTree.gen.ts
++++ b/src/routeTree.gen.ts
+@@ -51,6 +51,7 @@ import { Route as ApiRazorpayWebhookRouteImport } from './routes/api.razorpay-we
+ import { Route as ApiResendWebhookRouteImport } from './routes/api.resend-webhook'
+ import { Route as BlogIndexRouteImport } from './routes/blog/index'
+ import { Route as BlogSlugRouteImport } from './routes/blog/$slug'
++import { Route as CallRoomCodeRouteImport } from './routes/call.$roomCode'
+ import { Route as ChallengeCodeRouteImport } from './routes/challenge.$code'
+ import { Route as CronBlogPublishRouteImport } from './routes/cron.blog-publish'
+ import { Route as CronCheckoutRemindersRouteImport } from './routes/cron.checkout-reminders'
+@@ -331,6 +332,11 @@ const BlogSlugRoute = BlogSlugRouteImport.update({
+   path: '/blog/$slug',
+   getParentRoute: () => rootRouteImport,
+ } as any)
++const CallRoomCodeRoute = CallRoomCodeRouteImport.update({
++  id: '/call/$roomCode',
++  path: '/call/$roomCode',
++  getParentRoute: () => rootRouteImport,
++} as any)
+ const ChallengeCodeRoute = ChallengeCodeRouteImport.update({
+   id: '/challenge/$code',
+   path: '/challenge/$code',
+@@ -738,6 +744,7 @@ export interface FileRoutesByFullPath {
+   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
+   '/api/resend-webhook': typeof ApiResendWebhookRoute
+   '/blog/$slug': typeof BlogSlugRoute
++  '/call/$roomCode': typeof CallRoomCodeRoute
+   '/challenge/$code': typeof ChallengeCodeRoute
+   '/cron/blog-publish': typeof CronBlogPublishRoute
+   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
+@@ -851,6 +858,7 @@ export interface FileRoutesByTo {
+   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
+   '/api/resend-webhook': typeof ApiResendWebhookRoute
+   '/blog/$slug': typeof BlogSlugRoute
++  '/call/$roomCode': typeof CallRoomCodeRoute
+   '/challenge/$code': typeof ChallengeCodeRoute
+   '/cron/blog-publish': typeof CronBlogPublishRoute
+   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
+@@ -965,6 +973,7 @@ export interface FileRoutesById {
+   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
+   '/api/resend-webhook': typeof ApiResendWebhookRoute
+   '/blog/$slug': typeof BlogSlugRoute
++  '/call/$roomCode': typeof CallRoomCodeRoute
+   '/challenge/$code': typeof ChallengeCodeRoute
+   '/cron/blog-publish': typeof CronBlogPublishRoute
+   '/cron/checkout-reminders': typeof CronCheckoutRemindersRoute
+@@ -1080,6 +1089,7 @@ export interface FileRouteTypes {
+     | '/api/razorpay-webhook'
+     | '/api/resend-webhook'
+     | '/blog/$slug'
++    | '/call/$roomCode'
+     | '/challenge/$code'
+     | '/cron/blog-publish'
+     | '/cron/checkout-reminders'
+@@ -1193,6 +1203,7 @@ export interface FileRouteTypes {
+     | '/api/razorpay-webhook'
+     | '/api/resend-webhook'
+     | '/blog/$slug'
++    | '/call/$roomCode'
+     | '/challenge/$code'
+     | '/cron/blog-publish'
+     | '/cron/checkout-reminders'
+@@ -1306,6 +1317,7 @@ export interface FileRouteTypes {
+     | '/api/razorpay-webhook'
+     | '/api/resend-webhook'
+     | '/blog/$slug'
++    | '/call/$roomCode'
+     | '/challenge/$code'
+     | '/cron/blog-publish'
+     | '/cron/checkout-reminders'
+@@ -1420,6 +1432,7 @@ export interface RootRouteChildren {
+   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
+   ApiResendWebhookRoute: typeof ApiResendWebhookRoute
+   BlogSlugRoute: typeof BlogSlugRoute
++  CallRoomCodeRoute: typeof CallRoomCodeRoute
+   ChallengeCodeRoute: typeof ChallengeCodeRoute
+   CronBlogPublishRoute: typeof CronBlogPublishRoute
+   CronCheckoutRemindersRoute: typeof CronCheckoutRemindersRoute
+@@ -1787,6 +1800,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof BlogSlugRouteImport
+       parentRoute: typeof rootRouteImport
+     }
++    '/call/$roomCode': {
++      id: '/call/$roomCode'
++      path: '/call/$roomCode'
++      fullPath: '/call/$roomCode'
++      preLoaderRoute: typeof CallRoomCodeRouteImport
++      parentRoute: typeof rootRouteImport
++    }
+     '/challenge/$code': {
+       id: '/challenge/$code'
+       path: '/challenge/$code'
+@@ -2326,6 +2346,7 @@ const rootRouteChildren: RootRouteChildren = {
+   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
+   ApiResendWebhookRoute: ApiResendWebhookRoute,
+   BlogSlugRoute: BlogSlugRoute,
++  CallRoomCodeRoute: CallRoomCodeRoute,
+   ChallengeCodeRoute: ChallengeCodeRoute,
+   CronBlogPublishRoute: CronBlogPublishRoute,
+   CronCheckoutRemindersRoute: CronCheckoutRemindersRoute,
+diff --git a/src/routes/admin.dashboard.tsx b/src/routes/admin.dashboard.tsx
+index e2e21fa..3097242 100644
+--- a/src/routes/admin.dashboard.tsx
++++ b/src/routes/admin.dashboard.tsx
+@@ -65,6 +65,7 @@ const ResourcesModule = onDemand(() => import("@/components/admin/resources-modu
+ const JeeResourcesModule = onDemand(() => import("@/components/admin/jee-resources-module").then(m => ({ default: m.JeeResourcesModule })));
+ const QuestionReportsModule = onDemand(() => import("@/components/admin/question-reports-module").then(m => ({ default: m.QuestionReportsModule })));
+ const OutreachModule = onDemand(() => import("@/components/admin/outreach-module").then(m => ({ default: m.OutreachModule })));
++const VideoCallLabModule = onDemand(() => import("@/components/admin/video-call-lab-module").then(m => ({ default: m.VideoCallLabModule })));
+ const TeamModule = onDemand(() => import("@/components/admin/team-module").then(m => ({ default: m.TeamModule })));
+ const GrowthHubModule = onDemand(() => import("@/components/admin/growth-hub-module").then(m => ({ default: m.GrowthHubModule })));
+ const GrowthOpsModule = onDemand(() => import("@/components/admin/growth-ops-module").then(m => ({ default: m.GrowthOpsModule })));
+@@ -97,6 +98,7 @@ const deferred: Partial<Record<ModuleKey,{warm:()=>void}>> = {
+   analytics: ProductAnalyticsModule,
+   leaderboard: LeaderboardModule,
+   team: TeamModule,
++  videoTest: VideoCallLabModule,
+   mentors: MentorHubModule,
+   promoters: PromoterHubModule,
+   blogs: BlogHubModule,
+@@ -278,6 +280,8 @@ function ModuleRouter({
+       return <LeaderboardModule adminUser={adminUser} />;
+     case "team":
+       return <TeamModule adminUser={adminUser} />;
++    case "videoTest":
++      return <VideoCallLabModule adminUser={adminUser} />;
+     case "applications":
+       return <ApplicationsModule adminUser={adminUser} />;
+     case "mentors":
+diff --git a/src/routes/call.$roomCode.tsx b/src/routes/call.$roomCode.tsx
+new file mode 100644
+index 0000000..ec88192
+--- /dev/null
++++ b/src/routes/call.$roomCode.tsx
+@@ -0,0 +1,185 @@
++import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
++import { useEffect, useMemo, useState } from "react";
++import { IconLoader2 as Loader2 } from "@tabler/icons-react";
++import { useAuth } from "@/lib/auth-context";
++import { noindexHead } from "@/lib/seo";
++import { completeCallSession, getCallRoomInfo, joinCallRoom, type CallAccess } from "@/server-functions/video-call";
++import { GreenRoom, type LobbyChoice, type LobbyInfo } from "@/components/video/green-room";
++import { CallRoom } from "@/components/video/call-room";
++import type { EndReason, JoinedRoom } from "@/components/video/use-call";
++
++export const Route = createFileRoute("/call/$roomCode")({
++  // Camera, WebRTC and local tokens exist only in the browser.
++  ssr: false,
++  validateSearch: (s: Record<string, unknown>): { testToken?: string; muted?: number } => ({
++    testToken: typeof s.testToken === "string" ? s.testToken : undefined,
++    muted: s.muted ? 1 : undefined,
++  }),
++  head: () => noindexHead("Video call"),
++  component: CallPage,
++});
++
++type Stage =
++  | { name: "loading" }
++  | { name: "error"; message: string }
++  | { name: "lobby"; info: LobbyInfo & { role: "mentor" | "student" } }
++  | { name: "call"; info: LobbyInfo & { role: "mentor" | "student" }; joined: JoinedRoom; choice: LobbyChoice }
++  | { name: "after"; joined: JoinedRoom; reason: EndReason; seconds: number };
++
++function mentorToken(): string | undefined {
++  try {
++    return localStorage.getItem("mentor_session_token") ?? undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++function CallPage() {
++  const { roomCode } = Route.useParams();
++  const { testToken, muted } = Route.useSearch();
++  const { user, loading } = useAuth();
++  const navigate = useNavigate();
++  const [stage, setStage] = useState<Stage>({ name: "loading" });
++  const [joining, setJoining] = useState(false);
++  const [joinError, setJoinError] = useState<string | null>(null);
++  const [attempt, setAttempt] = useState(0);
++  const mentor = useMemo(() => (testToken ? undefined : mentorToken()), [testToken]);
++
++  async function access(): Promise<CallAccess> {
++    if (testToken) return { roomCode, testToken };
++    return { roomCode, mentorToken: mentor, firebaseToken: await user?.getIdToken() };
++  }
++
++  useEffect(() => {
++    if (!testToken && loading) return;
++    if (!testToken && !user && !mentor) {
++      void navigate({ to: "/auth", search: { redirect: `/call/${roomCode}` }, replace: true });
++      return;
++    }
++    let cancelled = false;
++    setStage({ name: "loading" });
++    (async () => {
++      try {
++        const info = await getCallRoomInfo({ data: await access() });
++        if (!cancelled) setStage({ name: "lobby", info });
++      } catch (err) {
++        if (!cancelled) setStage({ name: "error", message: err instanceof Error ? err.message : "Couldn't open this call." });
++      }
++    })();
++    return () => {
++      cancelled = true;
++    };
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [roomCode, testToken, loading, user?.uid, attempt]);
++
++  // Release camera and mic whenever we leave the call screen.
++  const media = stage.name === "call" ? stage.choice.media : null;
++  useEffect(() => () => media?.getTracks().forEach((t) => t.stop()), [media]);
++
++  async function join(choice: LobbyChoice) {
++    if (stage.name !== "lobby") return;
++    setJoining(true);
++    setJoinError(null);
++    try {
++      const joined = await joinCallRoom({ data: await access() });
++      setStage({ name: "call", info: stage.info, joined, choice });
++    } catch (err) {
++      setJoinError(err instanceof Error ? err.message : "Couldn't join the call.");
++    } finally {
++      setJoining(false);
++    }
++  }
++
++  return (
++    <div className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#0f1524] text-white" data-ph-block>
++      {stage.name === "loading" && (
++        <div className="m-auto">
++          <Loader2 className="h-7 w-7 animate-spin text-white/60" />
++        </div>
++      )}
++      {stage.name === "error" && (
++        <div className="m-auto max-w-md p-6 text-center">
++          <h1 className="font-display text-2xl font-extrabold">Can't open this call</h1>
++          <p className="mt-2 text-sm text-white/70">{stage.message}</p>
++          <div className="mt-5 flex justify-center gap-3">
++            <button type="button" onClick={() => setAttempt((a) => a + 1)} className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#141b2b]">Try again</button>
++            {!testToken && !user && (
++              <Link to="/auth" search={{ redirect: `/call/${roomCode}` }} className="rounded-full border border-white/25 px-5 py-2.5 text-sm font-bold">Sign in as student</Link>
++            )}
++            <Link to="/" className="rounded-full border border-white/25 px-5 py-2.5 text-sm font-bold">Go home</Link>
++          </div>
++        </div>
++      )}
++      {stage.name === "lobby" && (
++        <div className="m-auto w-full">
++          <GreenRoom info={stage.info} startMuted={!!muted} joining={joining} error={joinError} onJoin={(c) => void join(c)} />
++        </div>
++      )}
++      {stage.name === "call" && (
++        <CallRoom
++          key={stage.joined.roomTicket}
++          joined={stage.joined}
++          roomCode={roomCode}
++          media={stage.choice.media}
++          initial={{ mic: stage.choice.mic, cam: stage.choice.cam }}
++          muteRemote={!!muted}
++          onEnd={(reason, seconds) => setStage({ name: "after", joined: stage.joined, reason, seconds })}
++        />
++      )}
++      {stage.name === "after" && <AfterCall {...stage} onRejoin={() => setAttempt((a) => a + 1)} />}
++    </div>
++  );
++}
++
++const HEADLINE: Record<EndReason, string> = {
++  left: "You left the call",
++  ended: "The call has ended",
++  replaced: "You joined from another tab or device",
++  expired: "Your call session expired",
++};
++
++function AfterCall({ joined, reason, seconds, onRejoin }: { joined: JoinedRoom; reason: EndReason; seconds: number; onRejoin: () => void }) {
++  const [done, setDone] = useState<"idle" | "busy" | "done">("idle");
++  const [error, setError] = useState<string | null>(null);
++  const isMentor = joined.role === "mentor" && !joined.isTest;
++
++  async function complete() {
++    setDone("busy");
++    setError(null);
++    try {
++      await completeCallSession({ data: { roomTicket: joined.roomTicket } });
++      setDone("done");
++    } catch (err) {
++      setError(err instanceof Error ? err.message : "Couldn't mark it complete.");
++      setDone("idle");
++    }
++  }
++
++  return (
++    <div className="m-auto max-w-md p-6 text-center">
++      <h1 className="font-display text-3xl font-extrabold">{HEADLINE[reason]}</h1>
++      <p className="mt-2 text-sm text-white/60">
++        {joined.title} · {Math.floor(seconds / 60)} min {seconds % 60} s
++      </p>
++      {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
++      <div className="mt-6 flex flex-col gap-2">
++        {isMentor && done !== "done" && (
++          <button type="button" onClick={() => void complete()} disabled={done === "busy"} className="min-h-11 rounded-full bg-emerald-400 text-sm font-bold text-black disabled:opacity-50">
++            Mark session complete
++          </button>
++        )}
++        {done === "done" && <p className="text-sm font-bold text-emerald-300">Session marked complete.</p>}
++        {(reason === "left" || reason === "replaced" || (reason === "ended" && isMentor && done !== "done")) && (
++          <button type="button" onClick={onRejoin} className="min-h-11 rounded-full bg-white text-sm font-bold text-[#141b2b]">Rejoin</button>
++        )}
++        {joined.isTest ? (
++          <a href="/admin/dashboard?tab=videoTest" className="min-h-11 content-center rounded-full border border-white/25 text-sm font-bold">Return to Admin Video Lab</a>
++        ) : (
++          <a href={joined.role === "mentor" ? "/mentor/dashboard" : "/my-sessions"} className="min-h-11 content-center rounded-full border border-white/25 text-sm font-bold">
++            {joined.role === "mentor" ? "Back to mentor portal" : "Back to my sessions"}
++          </a>
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git a/src/routes/course.$kind.$id.tsx b/src/routes/course.$kind.$id.tsx
+index fe65c9a..d0c770a 100644
+--- a/src/routes/course.$kind.$id.tsx
++++ b/src/routes/course.$kind.$id.tsx
+@@ -1,4 +1,5 @@
+ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
++import { edurackCallPath } from "@/lib/call-link";
+ import { pageHead, noindexHead, breadcrumbJsonLd, SITE_URL } from "@/lib/seo";
+ import { motion } from "motion/react";
+ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+@@ -1481,6 +1482,7 @@ function SessionsTab({
+                       <>
+                         {new Date(s.scheduledAt).toLocaleString()}
+                         {s.durationMinutes ? ` · ${s.durationMinutes} min` : ""}
++                        {edurackCallPath(s.meetingLink) ? " · Edurack Video · Encrypted" : ""}
+                       </>
+                     )}
+                   </p>
+@@ -1500,7 +1502,7 @@ function SessionsTab({
+                     </button>
+                   ) : (
+                     <a
+-                      href={s.meetingLink ?? "#"}
++                      href={edurackCallPath(s.meetingLink) ?? s.meetingLink ?? "#"}
+                       target="_blank"
+                       rel="noreferrer"
+                       className="flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white"
+diff --git a/src/routes/my-sessions.tsx b/src/routes/my-sessions.tsx
+index 9542956..5f86655 100644
+--- a/src/routes/my-sessions.tsx
++++ b/src/routes/my-sessions.tsx
+@@ -12,6 +12,7 @@ import {
+   IconX as X,
+ } from "@tabler/icons-react";
+ import { useAuth } from "@/lib/auth-context";
++import { edurackCallPath } from "@/lib/call-link";
+ import { listMyBookedSessions, cancelMyBooking } from "@/server-functions/student-sessions";
+ import { AppHeader } from "@/components/app-header";
+ import { MentorAvatar, PhasePill, priceLabel } from "@/components/sessions/session-ui";
+@@ -293,12 +294,13 @@ function NextUp({ item, now, onCancel }: { item: { b: Booking; phase: SessionPha
+           <p className="truncate text-sm text-white/60">
+             with {b.mentorName} · {relativeDay(b.date, now)}, {formatTimeRange(b.time, b.duration)} IST
+           </p>
++          {edurackCallPath(b.link) && <p className="mt-1 text-xs font-semibold text-emerald-300">Edurack Video · Encrypted</p>}
+         </div>
+       </div>
+ 
+       <div className="mt-6 flex flex-wrap items-center gap-2">
+         {canJoin ? (
+-          <a href={b.link as string} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
++          <a href={edurackCallPath(b.link) ?? (b.link as string)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#141b2b] hover:bg-white/90">
+             <Video className="h-4 w-4" />
+             Join session
+           </a>
+@@ -346,6 +348,7 @@ function SessionRow({ b, phase, now, onCancel }: { b: Booking; phase: SessionPha
+           <p className="mt-0.5 text-xs text-muted-foreground">
+             {formatDateLong(b.date)} · {formatTimeRange(b.time, b.duration)} IST · {b.isFree ? "Free" : priceLabel({ isFree: false, price: b.price })}
+             {b.paymentStatus === "refunded" && <span className="ml-1.5 font-semibold text-foreground/70">· Refunded</span>}
++            {active && edurackCallPath(b.link) && <span className="ml-1.5 font-semibold text-emerald-700">· Edurack Video · Encrypted</span>}
+           </p>
+         </div>
+       </div>
+@@ -354,7 +357,7 @@ function SessionRow({ b, phase, now, onCancel }: { b: Booking; phase: SessionPha
+         {active ? (
+           <>
+             {canJoin ? (
+-              <a href={b.link as string} target="_blank" rel="noreferrer" className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
++              <a href={edurackCallPath(b.link) ?? (b.link as string)} target="_blank" rel="noreferrer" className="clay-btn inline-flex min-h-10 items-center gap-1.5 px-5 text-sm">
+                 <Video className="h-4 w-4" />
+                 Join
+               </a>
+diff --git a/src/server-functions/mentor-portal.ts b/src/server-functions/mentor-portal.ts
+index 3e22872..19f7963 100644
+--- a/src/server-functions/mentor-portal.ts
++++ b/src/server-functions/mentor-portal.ts
+@@ -356,6 +356,8 @@ type CreateSessionInput = {
+   studentUid?: string;
+   durationMinutes?: number;
+   meetingLink?: string;
++  // OneOnOne only: create an Edurack video room instead of using an external link.
++  useEdurackVideo?: boolean;
+   lectureUrl?: string;
+   lectureTitle?: string;
+   // AsyncLecture only — lets a mentor mark a lecture as a free preview that
+@@ -433,7 +435,8 @@ export const createMentorshipSession = createServerFn({ method: "POST" })
+       if (durationMinutes > MAX_DURATION_MINUTES) {
+         throw new Error(`Session duration cannot exceed ${MAX_DURATION_MINUTES} minutes (3 hours).`);
+       }
+-      if (!data.session.meetingLink?.trim()) throw new Error("Provide a meeting link for this 1:1 session.");
++      const useRoom = Boolean(data.session.useEdurackVideo);
++      if (!useRoom && !data.session.meetingLink?.trim()) throw new Error("Provide a meeting link for this 1:1 session.");
+ 
+       const existingCount = await db.collection("mentorshipSessions").countDocuments({
+         mentorId,
+@@ -454,7 +457,7 @@ export const createMentorshipSession = createServerFn({ method: "POST" })
+         track: "OneOnOne",
+         studentUid,
+         durationMinutes,
+-        meetingLink: data.session.meetingLink.trim(),
++        meetingLink: useRoom ? null : data.session.meetingLink!.trim(),
+         lectureUrl: null,
+         lectureTitle: null,
+         isFreePreview: false,
+@@ -462,6 +465,17 @@ export const createMentorshipSession = createServerFn({ method: "POST" })
+         status: "scheduled",
+         createdAt: new Date(),
+       });
++      if (useRoom) {
++        try {
++          const { ensureBatchOneOnOneVideoRoom } = await import("@/lib/video-room-server");
++          const link = await ensureBatchOneOnOneVideoRoom(String(result.insertedId));
++          await db.collection("mentorshipSessions").updateOne({ _id: result.insertedId }, { $set: { meetingLink: link } });
++        } catch (err) {
++          console.error("[createMentorshipSession] video room failed:", err);
++          await db.collection("mentorshipSessions").deleteOne({ _id: result.insertedId });
++          throw new Error("Couldn't create the Edurack video room. Try again, or paste an external link instead.");
++        }
++      }
+       return { ok: true, id: String(result.insertedId) };
+     }
+ 
+diff --git a/src/server-functions/mentor-sessions.ts b/src/server-functions/mentor-sessions.ts
+index 80fe311..c9f5363 100644
+--- a/src/server-functions/mentor-sessions.ts
++++ b/src/server-functions/mentor-sessions.ts
+@@ -503,6 +503,42 @@ export const setMeetingLinkForSession = createServerFn({ method: "POST" })
+     return { ok: true };
+   });
+ 
++// Creates (or with `regenerate`, replaces) the Edurack call link on a 1:1 booking.
++export const provisionEdurackRoomForSession = createServerFn({ method: "POST" })
++  .validator((d: { token: string; offeringId: string; sessionDate: string; startTime: string; regenerate?: boolean }) => d)
++  .handler(async ({ data }) => {
++    const mentorId = await requireMentor(data.token);
++    const { data: offering, error: offeringErr } = await supabase
++      .from("mentor_session_offerings")
++      .select("capacity")
++      .eq("id", data.offeringId)
++      .eq("mentor_id", mentorId)
++      .maybeSingle();
++    if (offeringErr) throw new Error(offeringErr.message);
++    if (!offering || (offering.capacity ?? 1) !== 1) throw new Error("Edurack video rooms are for 1:1 sessions only.");
++
++    const { data: rows, error } = await supabase
++      .from("mentor_session_bookings")
++      .select("id")
++      .eq("mentor_id", mentorId)
++      .eq("offering_id", data.offeringId)
++      .eq("session_date", data.sessionDate)
++      .eq("start_time", data.startTime)
++      .eq("status", "upcoming");
++    if (error) throw new Error(error.message);
++    if (rows?.length !== 1) throw new Error("This needs exactly one active booking on the session.");
++
++    const video = await import("@/lib/video-room-server");
++    const link = data.regenerate ? await video.regenerateBookingVideoRoom(rows[0].id) : await video.ensureBookingVideoRoom(rows[0].id);
++    const { error: upErr } = await supabase
++      .from("mentor_session_bookings")
++      .update({ meeting_link: link })
++      .eq("id", rows[0].id)
++      .eq("mentor_id", mentorId);
++    if (upErr) throw new Error(upErr.message);
++    return { ok: true as const, link };
++  });
++
+ // ─── Running a session: cancel / complete / no-show ─────────────────────
+ // Booking status used to be write-once ("upcoming") — nothing could ever mark
+ // a session done, missed or cancelled, so a mentor who fell ill had no way to
+diff --git a/src/server-functions/video-call-admin.ts b/src/server-functions/video-call-admin.ts
+new file mode 100644
+index 0000000..12a976b
+--- /dev/null
++++ b/src/server-functions/video-call-admin.ts
+@@ -0,0 +1,146 @@
++// Admin Video Call Lab: full 1:1 calls in isolated `admin_test` rooms.
++// Nothing here can read or enter a real student–mentor room.
++import { createServerFn } from "@tanstack/react-start";
++import { TEST_TOKEN_TTL_MS, signTestToken, videoSecret } from "@/lib/video-room-core";
++import { fetchCloudflareIceServers, turnConfigured } from "@/lib/video-turn";
++import type { RoomRow } from "@/lib/video-room-server";
++
++async function requireAdmin(token: string) {
++  const { adminAuth } = await import("@/lib/firebase-admin");
++  const decoded = await adminAuth.verifyIdToken(token);
++  if (decoded.admin !== true) throw new Error("Forbidden: admin access required");
++  return decoded;
++}
++
++async function audit(token: string, action: string, detail: Record<string, unknown>) {
++  const { logAdminAction } = await import("@/lib/team-core");
++  await logAdminAction(token, action, detail, "Video calls");
++}
++
++export const checkCloudflareTurnHealth = createServerFn({ method: "POST" })
++  .validator((d: { token: string }) => d)
++  .handler(async ({ data }) => {
++    await requireAdmin(data.token);
++    let secretSet = true;
++    try {
++      videoSecret();
++    } catch {
++      secretSet = false;
++    }
++    let database = "ok";
++    try {
++      const { query } = await import("@/lib/video-room-server");
++      await query("select 1 from edurack_video.rooms limit 1");
++    } catch (err) {
++      database = err instanceof Error ? err.message : "unavailable";
++    }
++    const base = { keysSet: turnConfigured(), secretSet, database };
++    const started = Date.now();
++    try {
++      const { iceServers } = await fetchCloudflareIceServers({ customIdentifier: "admin-health", ttlSeconds: 120 });
++      const urls = iceServers.flatMap((s) => s.urls);
++      return {
++        ...base,
++        ok: true,
++        error: null as string | null,
++        latencyMs: Date.now() - started,
++        serverCount: urls.length,
++        stun: urls.some((u) => u.startsWith("stun:")),
++        turnUdp: urls.some((u) => u.startsWith("turn:") && u.includes("transport=udp")),
++        turnTcp: urls.some((u) => u.startsWith("turn:") && u.includes("transport=tcp")),
++        turnTls: urls.some((u) => u.startsWith("turns:")),
++      };
++    } catch (err) {
++      return {
++        ...base,
++        ok: false,
++        error: err instanceof Error ? err.message : "Cloudflare TURN is unreachable.",
++        latencyMs: Date.now() - started,
++        serverCount: 0,
++        stun: false,
++        turnUdp: false,
++        turnTcp: false,
++        turnTls: false,
++      };
++    }
++  });
++
++async function testLinks(roomId: string, roomCode: string, createdAt: Date) {
++  // Links expire with the room, however often the list is reloaded.
++  const exp = new Date(createdAt).getTime() + TEST_TOKEN_TTL_MS;
++  const link = async (role: "mentor" | "student") => `/call/${roomCode}?testToken=${await signTestToken({ roomId, role, exp })}`;
++  return { mentorPath: await link("mentor"), studentPath: await link("student"), expiresAt: exp };
++}
++
++export const createAdminTestCall = createServerFn({ method: "POST" })
++  .validator((d: { token: string; title: string; durationMinutes: number; forceTurnRelay: boolean }) => d)
++  .handler(async ({ data }) => {
++    const admin = await requireAdmin(data.token);
++    const minutes = Math.min(180, Math.max(5, Math.round(Number(data.durationMinutes) || 30)));
++    const title = String(data.title ?? "").trim().slice(0, 80) || "Admin test call";
++    videoSecret();
++    const { query, newRoomCode } = await import("@/lib/video-room-server");
++    const [room] = await query<RoomRow>(
++      `insert into edurack_video.rooms
++         (room_code, source_type, created_by_admin_uid, title, duration_minutes, scheduled_start_at, scheduled_end_at, force_turn_relay)
++       values ($1, 'admin_test', $2, $3, $4, now(), now() + make_interval(mins => $4), $5) returning *`,
++      [await newRoomCode(), admin.uid, title, minutes, Boolean(data.forceTurnRelay)],
++    );
++    await audit(data.token, "createAdminTestCall", { title, durationMinutes: minutes });
++    return { roomId: room.id, ...(await testLinks(room.id, room.room_code, room.created_at)) };
++  });
++
++export const listAdminTestCalls = createServerFn({ method: "POST" })
++  .validator((d: { token: string }) => d)
++  .handler(async ({ data }) => {
++    await requireAdmin(data.token);
++    const { query } = await import("@/lib/video-room-server");
++    const rows = await query<RoomRow & { signal_count: number }>(
++      `select r.*, (select count(*)::int from edurack_video.signals s where s.room_id = r.id) as signal_count
++       from edurack_video.rooms r where r.source_type = 'admin_test' order by r.created_at desc limit 25`,
++    );
++    const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
++    return {
++      rooms: await Promise.all(
++        rows.map(async (r) => ({
++          id: r.id,
++          title: r.title,
++          status: r.status,
++          forceTurnRelay: r.force_turn_relay,
++          createdAt: iso(r.created_at) as string,
++          mentorJoinedAt: iso(r.mentor_joined_at),
++          studentJoinedAt: iso(r.student_joined_at),
++          signalCount: r.signal_count,
++          ...(await testLinks(r.id, r.room_code, r.created_at)),
++        })),
++      ),
++    };
++  });
++
++export const endAdminTestCall = createServerFn({ method: "POST" })
++  .validator((d: { token: string; roomId: string }) => d)
++  .handler(async ({ data }) => {
++    await requireAdmin(data.token);
++    const { query } = await import("@/lib/video-room-server");
++    await query(
++      "update edurack_video.rooms set status = 'ended', ended_at = now(), ended_by = 'admin' where id = $1 and source_type = 'admin_test'",
++      [data.roomId],
++    );
++    await audit(data.token, "endAdminTestCall", { roomId: data.roomId });
++    return { ok: true };
++  });
++
++export const cleanupExpiredTestCalls = createServerFn({ method: "POST" })
++  .validator((d: { token: string }) => d)
++  .handler(async ({ data }) => {
++    await requireAdmin(data.token);
++    const { query } = await import("@/lib/video-room-server");
++    const rows = await query(
++      `delete from edurack_video.rooms
++       where source_type = 'admin_test' and (status = 'ended' or created_at < now() - make_interval(secs => $1))
++       returning id`,
++      [TEST_TOKEN_TTL_MS / 1000],
++    );
++    await audit(data.token, "cleanupExpiredTestCalls", { removed: rows.length });
++    return { removed: rows.length };
++  });
+diff --git a/src/server-functions/video-call.ts b/src/server-functions/video-call.ts
+new file mode 100644
+index 0000000..ea31558
+--- /dev/null
++++ b/src/server-functions/video-call.ts
+@@ -0,0 +1,245 @@
++// Joining and signalling for 1:1 video calls. Every call after `joinCallRoom`
++// carries a signed room ticket, so no signal is ever accepted on the client's word.
++import { createServerFn } from "@tanstack/react-start";
++import {
++  CALL_GRACE_MINUTES,
++  MAX_SIGNAL_BYTES,
++  PRESENCE_WINDOW_MS,
++  joinBlockReason,
++  otherRole,
++  roleForIdentity,
++  signRoomTicket,
++  verifyRoomTicket,
++  verifyTestToken,
++  type CallRole,
++  type RoomTicket,
++  type SignalKind,
++} from "@/lib/video-room-core";
++import { STUN_ONLY, fetchCloudflareIceServers, type IceServer } from "@/lib/video-turn";
++import type { RoomRow, CallSource } from "@/lib/video-room-server";
++
++export type CallAccess = { roomCode: string; firebaseToken?: string; mentorToken?: string; testToken?: string };
++
++async function authorize(data: CallAccess): Promise<{ room: RoomRow; source: CallSource; role: CallRole }> {
++  const server = await import("@/lib/video-room-server");
++  const room = await server.findRoomByCode(data.roomCode);
++  if (!room) throw new Error("This call link isn't valid. It may have been replaced with a new one.");
++
++  if (room.source_type === "admin_test") {
++    const test = data.testToken ? await verifyTestToken(data.testToken) : null;
++    if (!test || test.roomId !== room.id) throw new Error("This test link is invalid or has expired.");
++    return { room, source: await server.loadCallSource(room), role: test.role };
++  }
++
++  const source = await server.loadCallSource(room);
++  const identity: { mentorId?: string; studentUid?: string } = {};
++  if (data.mentorToken) {
++    try {
++      const { requireMentor } = await import("@/server-functions/mentor-auth");
++      identity.mentorId = await requireMentor(data.mentorToken);
++    } catch {
++      // A stale mentor session in this browser must not block a student sign-in.
++    }
++  }
++  let role = roleForIdentity(source, identity);
++  if (!role && data.firebaseToken) {
++    const { adminAuth } = await import("@/lib/firebase-admin");
++    identity.studentUid = (await adminAuth.verifyIdToken(data.firebaseToken)).uid;
++    role = roleForIdentity(source, identity);
++  }
++  if (!role) throw new Error("This call belongs to someone else. Sign in with the account that booked or hosts it.");
++  return { room, source, role };
++}
++
++function blockReason(room: RoomRow, source: CallSource, role: CallRole): string | null {
++  // A mentor may reopen a room they ended by mistake, as long as the session is still open.
++  if (room.status === "ended" && (source.sourceType === "admin_test" || role !== "mentor")) return "This call has ended.";
++  return joinBlockReason(source);
++}
++
++async function iceFor(label: string): Promise<{ iceServers: IceServer[]; turnAvailable: boolean }> {
++  try {
++    const { iceServers } = await fetchCloudflareIceServers({ customIdentifier: label });
++    return { iceServers, turnAvailable: true };
++  } catch (err) {
++    // Most networks can still connect directly, so an outage shouldn't cancel the session.
++    console.error("[video-call] TURN unavailable:", err instanceof Error ? err.message : err);
++    return { iceServers: STUN_ONLY, turnAvailable: false };
++  }
++}
++
++/** Details for the lobby. Does not join or disturb an existing connection. */
++export const getCallRoomInfo = createServerFn({ method: "POST" })
++  .validator((d: CallAccess) => d)
++  .handler(async ({ data }) => {
++    const { room, source, role } = await authorize(data);
++    return {
++      role,
++      title: source.title,
++      selfName: role === "mentor" ? source.mentorName : source.studentName,
++      counterpartName: role === "mentor" ? source.studentName : source.mentorName,
++      startAt: source.startAt.toISOString(),
++      endAt: source.endAt.toISOString(),
++      isTest: source.sourceType === "admin_test",
++      blockedReason: blockReason(room, source, role),
++    };
++  });
++
++export const joinCallRoom = createServerFn({ method: "POST" })
++  .validator((d: CallAccess) => d)
++  .handler(async ({ data }) => {
++    const { room, source, role } = await authorize(data);
++    const blocked = blockReason(room, source, role);
++    if (blocked) throw new Error(blocked);
++
++    const { query } = await import("@/lib/video-room-server");
++    const [updated] = await query<RoomRow>(
++      `update edurack_video.rooms set
++         ${role}_generation = ${role}_generation + 1,
++         ${role}_seen_at = now(),
++         ${role}_joined_at = coalesce(${role}_joined_at, now()),
++         status = 'live', ended_at = null, ended_by = null
++       where id = $1 returning *`,
++      [room.id],
++    );
++    await query("delete from edurack_video.signals where created_at < now() - interval '24 hours'");
++
++    const generation = updated[`${role}_generation`];
++    const isTest = source.sourceType === "admin_test";
++    const selfName = role === "mentor" ? source.mentorName : source.studentName;
++    const exp = Math.min(
++      Date.now() + 8 * 60 * 60_000,
++      Math.max(source.endAt.getTime() + CALL_GRACE_MINUTES * 60_000, Date.now() + 60 * 60_000),
++    );
++    const roomTicket = await signRoomTicket({ roomId: room.id, role, generation, displayName: selfName, isTest, exp });
++
++    return {
++      roomTicket,
++      role,
++      generation,
++      isTest,
++      selfName,
++      counterpartName: role === "mentor" ? source.studentName : source.mentorName,
++      title: source.title,
++      startAt: source.startAt.toISOString(),
++      endAt: source.endAt.toISOString(),
++      forceTurnRelay: room.force_turn_relay,
++      ...(await iceFor(`${source.sourceType}:${role}`)),
++    };
++  });
++
++async function requireTicket(token: string): Promise<RoomTicket> {
++  const ticket = await verifyRoomTicket(token);
++  if (!ticket) throw new Error("Your call session expired. Rejoin the room.");
++  return ticket;
++}
++
++export const refreshCallIceServers = createServerFn({ method: "POST" })
++  .validator((d: { roomTicket: string }) => d)
++  .handler(async ({ data }) => {
++    const ticket = await requireTicket(data.roomTicket);
++    const { query } = await import("@/lib/video-room-server");
++    const rows = await query(
++      `select 1 from edurack_video.rooms where id = $1 and ${ticket.role}_generation = $2 and status <> 'ended'`,
++      [ticket.roomId, ticket.generation],
++    );
++    if (!rows.length) throw new Error("This call has ended.");
++    return iceFor(`refresh:${ticket.role}`);
++  });
++
++const KINDS: SignalKind[] = ["offer", "answer", "ice", "restart"];
++
++export const sendCallSignal = createServerFn({ method: "POST" })
++  .validator((d: { roomTicket: string; kind: SignalKind; targetGeneration: number; payload: string }) => d)
++  .handler(async ({ data }) => {
++    const ticket = await requireTicket(data.roomTicket);
++    if (!KINDS.includes(data.kind) || !Number.isInteger(data.targetGeneration)) throw new Error("Invalid signal.");
++    if (typeof data.payload !== "string" || data.payload.length > MAX_SIGNAL_BYTES) throw new Error("Signal is too large.");
++    JSON.parse(data.payload);
++    const { query } = await import("@/lib/video-room-server");
++    const rows = await query(
++      `insert into edurack_video.signals (room_id, sender_role, sender_generation, target_generation, kind, payload)
++       select id, $2, $3, $4, $5, $6::jsonb from edurack_video.rooms
++       where id = $1 and ${ticket.role}_generation = $3 and status <> 'ended'
++       returning id`,
++      [ticket.roomId, ticket.role, ticket.generation, data.targetGeneration, data.kind, data.payload],
++    );
++    return { ok: rows.length > 0 };
++  });
++
++export const pollCallSignals = createServerFn({ method: "POST" })
++  .validator((d: { roomTicket: string; afterSeq: number }) => d)
++  .handler(async ({ data }) => {
++    const ticket = await requireTicket(data.roomTicket);
++    const { query } = await import("@/lib/video-room-server");
++    const me = ticket.role;
++    const them = otherRole(me);
++    const [room] = await query<RoomRow>(
++      `update edurack_video.rooms set ${me}_seen_at = now() where id = $1 and ${me}_generation = $2 returning *`,
++      [ticket.roomId, ticket.generation],
++    );
++    const idle = { peerGeneration: 0, peerPresent: false, signals: [] as { seq: number; kind: SignalKind; payload: string }[] };
++    if (!room) return { state: "replaced" as const, ...idle };
++    if (room.status === "ended") return { state: "ended" as const, ...idle };
++
++    const peerGeneration = room[`${them}_generation`];
++    const seen = room[`${them}_seen_at`];
++    const signals = await query<{ id: string; kind: SignalKind; payload: string }>(
++      `select id, kind, payload::text as payload from edurack_video.signals
++       where room_id = $1 and id > $2 and sender_role = $3 and sender_generation = $4 and target_generation = $5
++       order by id limit 200`,
++      [ticket.roomId, Math.max(0, Math.floor(Number(data.afterSeq) || 0)), them, peerGeneration, ticket.generation],
++    );
++    return {
++      state: "live" as const,
++      peerGeneration,
++      peerPresent: Boolean(seen && Date.now() - new Date(seen).getTime() < PRESENCE_WINDOW_MS),
++      signals: signals.map((s) => ({ seq: Number(s.id), kind: s.kind, payload: s.payload })),
++    };
++  });
++
++export const leaveCallRoom = createServerFn({ method: "POST" })
++  .validator((d: { roomTicket: string; endForAll?: boolean }) => d)
++  .handler(async ({ data }) => {
++    const ticket = await requireTicket(data.roomTicket);
++    const { query } = await import("@/lib/video-room-server");
++    const end = Boolean(data.endForAll) && (ticket.role === "mentor" || ticket.isTest);
++    await query(
++      `update edurack_video.rooms set ${ticket.role}_seen_at = null
++         ${end ? ", status = 'ended', ended_at = now(), ended_by = $3" : ""}
++       where id = $1 and ${ticket.role}_generation = $2`,
++      end ? [ticket.roomId, ticket.generation, ticket.role] : [ticket.roomId, ticket.generation],
++    );
++    return { ok: true, ended: end };
++  });
++
++/** Mentor's "Mark session complete" on the post-call screen. */
++export const completeCallSession = createServerFn({ method: "POST" })
++  .validator((d: { roomTicket: string }) => d)
++  .handler(async ({ data }) => {
++    const ticket = await requireTicket(data.roomTicket);
++    if (ticket.role !== "mentor" || ticket.isTest) throw new Error("Only the mentor of a real session can complete it.");
++    const server = await import("@/lib/video-room-server");
++    const [room] = await server.query<RoomRow>("select * from edurack_video.rooms where id = $1", [ticket.roomId]);
++    if (!room) throw new Error("Room not found.");
++    const source = await server.loadCallSource(room);
++    if (source.startAt.getTime() > Date.now()) throw new Error("This session hasn't started yet.");
++
++    if (room.source_type === "booking") {
++      const { supabase } = await import("@/lib/supabase");
++      const { error } = await supabase
++        .from("mentor_session_bookings")
++        .update({ status: "completed" })
++        .eq("id", room.booking_id)
++        .eq("status", "upcoming");
++      if (error) throw new Error(error.message);
++    } else {
++      const { ObjectId } = await import("mongodb");
++      const { getDb } = await import("@/lib/mongo");
++      await (await getDb())
++        .collection("mentorshipSessions")
++        .updateOne({ _id: new ObjectId(room.batch_session_id as string), status: "scheduled" }, { $set: { status: "completed" } });
++    }
++    await server.query("update edurack_video.rooms set status = 'ended', ended_at = now(), ended_by = 'mentor' where id = $1", [room.id]);
++    return { ok: true };
++  });
+diff --git a/supabase/migrations/20261226000000_edurack_video_calls.sql b/supabase/migrations/20261226000000_edurack_video_calls.sql
+new file mode 100644
+index 0000000..7dad2cc
+--- /dev/null
++++ b/supabase/migrations/20261226000000_edurack_video_calls.sql
+@@ -0,0 +1,48 @@
++-- Edurack 1:1 video calls. Server access only (direct Postgres via SUPABASE_DB_URL):
++-- the schema is closed to the anon and authenticated API roles and RLS has no policies.
++create schema if not exists edurack_video;
++revoke all on schema edurack_video from public, anon, authenticated;
++
++create table edurack_video.rooms (
++  id uuid primary key default gen_random_uuid(),
++  room_code text not null unique,
++  source_type text not null check (source_type in ('booking', 'batch_one_on_one', 'admin_test')),
++  booking_id text,
++  batch_session_id text,
++  created_by_admin_uid text,
++  title text not null default '1:1 session',
++  duration_minutes int not null default 30,
++  scheduled_start_at timestamptz not null default now(),
++  scheduled_end_at timestamptz not null default now() + interval '30 minutes',
++  status text not null default 'scheduled' check (status in ('scheduled', 'live', 'ended', 'cancelled')),
++  -- Bumped on every join, so a reload or a second tab replaces the older connection.
++  mentor_generation int not null default 0,
++  student_generation int not null default 0,
++  mentor_seen_at timestamptz,
++  student_seen_at timestamptz,
++  mentor_joined_at timestamptz,
++  student_joined_at timestamptz,
++  ended_at timestamptz,
++  ended_by text,
++  force_turn_relay boolean not null default false,
++  created_at timestamptz not null default now()
++);
++create unique index on edurack_video.rooms (booking_id) where booking_id is not null;
++create unique index on edurack_video.rooms (batch_session_id) where batch_session_id is not null;
++create index on edurack_video.rooms (source_type, created_at desc);
++
++create table edurack_video.signals (
++  id bigint generated always as identity primary key,
++  room_id uuid not null references edurack_video.rooms (id) on delete cascade,
++  sender_role text not null check (sender_role in ('mentor', 'student')),
++  sender_generation int not null,
++  target_generation int not null,
++  kind text not null check (kind in ('offer', 'answer', 'ice', 'restart')),
++  payload jsonb not null default '{}'::jsonb,
++  created_at timestamptz not null default now()
++);
++create index on edurack_video.signals (room_id, id);
++create index on edurack_video.signals (created_at);
++
++alter table edurack_video.rooms enable row level security;
++alter table edurack_video.signals enable row level security;
+diff --git a/tests/video-call.test.ts b/tests/video-call.test.ts
+new file mode 100644
+index 0000000..91dba7b
+--- /dev/null
++++ b/tests/video-call.test.ts
+@@ -0,0 +1,113 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import {
++  joinBlockReason,
++  parseScheduledAt,
++  roleForIdentity,
++  signRoomTicket,
++  signTestToken,
++  verifyRoomTicket,
++  verifyTestToken,
++  videoSecret,
++  type CallSchedule,
++} from "../src/lib/video-room-core.ts";
++import { fetchCloudflareIceServers } from "../src/lib/video-turn.ts";
++import { safetyCode } from "../src/lib/webrtc-call.ts";
++import { edurackCallPath } from "../src/lib/call-link.ts";
++
++const secret = "test-secret";
++const ticket = { roomId: "r1", role: "student" as const, generation: 2, displayName: "A", isTest: false, exp: Date.now() + 60_000 };
++
++test("room tickets and test links reject tampering, expiry, wrong secret and each other", async () => {
++  const signed = await signRoomTicket(ticket, secret);
++  assert.deepEqual(await verifyRoomTicket(signed, secret), ticket);
++  const [, sig] = signed.split(".");
++  const forged = `${Buffer.from(JSON.stringify({ ...ticket, role: "mentor" })).toString("base64url")}.${sig}`;
++  assert.equal(await verifyRoomTicket(forged, secret), null);
++  assert.equal(await verifyRoomTicket(signed, "other"), null);
++  assert.equal(await verifyRoomTicket(signed, secret, ticket.exp + 1), null);
++  assert.equal(await verifyRoomTicket("garbage", secret), null);
++  assert.equal(await verifyTestToken(signed, secret), null);
++
++  const link = await signTestToken({ roomId: "r1", role: "mentor", exp: ticket.exp }, secret);
++  assert.equal((await verifyTestToken(link, secret))?.role, "mentor");
++  assert.equal(await verifyRoomTicket(link, secret), null);
++});
++
++test("the room secret is mandatory outside local development", () => {
++  assert.throws(() => videoSecret({ NODE_ENV: "production" }));
++  assert.throws(() => videoSecret({}));
++  assert.equal(videoSecret({ VIDEO_ROOM_SECRET: "s", NODE_ENV: "production" }), "s");
++  assert.ok(videoSecret({ NODE_ENV: "development" }));
++});
++
++test("a room opens 15 minutes early and closes 45 minutes after the end", () => {
++  const startAt = new Date("2026-12-26T17:00:00+05:30");
++  const s: CallSchedule = { sourceType: "booking", startAt, endAt: new Date(startAt.getTime() + 30 * 60_000), sourceStatus: "upcoming" };
++  const at = (min: number) => new Date(startAt.getTime() + min * 60_000);
++  assert.match(joinBlockReason(s, at(-16))!, /opens 15 minutes/);
++  assert.equal(joinBlockReason(s, at(-15)), null);
++  assert.equal(joinBlockReason(s, at(75)), null);
++  assert.match(joinBlockReason(s, at(76))!, /ended/);
++  for (const sourceStatus of ["cancelled", "completed", "no_show"]) assert.ok(joinBlockReason({ ...s, sourceStatus }, at(0)));
++  assert.equal(joinBlockReason({ ...s, sourceType: "admin_test", sourceStatus: null }, at(500)), null);
++});
++
++test("batch session times without a zone are India time", () => {
++  assert.equal(parseScheduledAt("2026-12-26T17:00").toISOString(), "2026-12-26T11:30:00.000Z");
++  assert.equal(parseScheduledAt("2026-12-26T11:30:00Z").toISOString(), "2026-12-26T11:30:00.000Z");
++});
++
++test("only the booked student and the hosting mentor get a role; nobody gets into test rooms by identity", () => {
++  const room = { sourceType: "booking" as const, mentorId: "m1", studentUid: "s1" };
++  assert.equal(roleForIdentity(room, { mentorId: "m1" }), "mentor");
++  assert.equal(roleForIdentity(room, { studentUid: "s1" }), "student");
++  assert.equal(roleForIdentity(room, { mentorId: "m2" }), null);
++  assert.equal(roleForIdentity(room, { studentUid: "s2" }), null);
++  assert.equal(roleForIdentity(room, { studentUid: "admin-uid" }), null);
++  assert.equal(roleForIdentity(room, { mentorId: "s1", studentUid: "m1" }), null);
++  assert.equal(roleForIdentity({ sourceType: "admin_test", mentorId: null, studentUid: null }, { mentorId: "m1", studentUid: "s1" }), null);
++});
++
++test("Cloudflare ICE credentials: request shape, port 53 removed, failures explained", async () => {
++  delete process.env.CLOUDFLARE_TURN_KEY_ID;
++  await assert.rejects(fetchCloudflareIceServers(), /isn't configured/);
++  process.env.CLOUDFLARE_TURN_KEY_ID = "key";
++  process.env.CLOUDFLARE_TURN_API_TOKEN = "token";
++  let seen: { url: string; init: RequestInit } | undefined;
++  const ok = (async (url: string, init: RequestInit) => {
++    seen = { url, init };
++    return new Response(
++      JSON.stringify({
++        iceServers: [
++          { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] },
++          { urls: ["turn:turn.cloudflare.com:53?transport=udp", "turns:turn.cloudflare.com:5349?transport=tcp"], username: "u", credential: "c" },
++        ],
++      }),
++      { status: 201 },
++    );
++  }) as unknown as typeof fetch;
++  const result = await fetchCloudflareIceServers({ ttlSeconds: 999_999 }, ok);
++  assert.match(seen!.url, /\/turn\/keys\/key\/credentials\/generate-ice-servers$/);
++  assert.equal((seen!.init.headers as Record<string, string>).Authorization, "Bearer token");
++  assert.equal(JSON.parse(seen!.init.body as string).ttl, 172800);
++  assert.deepEqual(result.iceServers.flatMap((s) => s.urls), ["stun:stun.cloudflare.com:3478", "turns:turn.cloudflare.com:5349?transport=tcp"]);
++  const denied = (async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
++  await assert.rejects(fetchCloudflareIceServers({}, denied), /401.*API token/);
++});
++
++test("safety code is the same from both ends and changes with either certificate", async () => {
++  const sdp = (p: string) => `v=0\r\na=fingerprint:sha-256 ${p}\r\n`;
++  const a = await safetyCode(sdp("AA:BB"), sdp("CC:DD"));
++  assert.match(a!, /^[0-9A-F]{4} [0-9A-F]{4}$/);
++  assert.equal(await safetyCode(sdp("CC:DD"), sdp("AA:BB")), a);
++  assert.notEqual(await safetyCode(sdp("AA:BB"), sdp("CC:EE")), a);
++  assert.equal(await safetyCode("v=0", sdp("CC:DD")), null);
++});
++
++test("only Edurack call links are opened as in-app calls", () => {
++  assert.equal(edurackCallPath("https://www.edurack.in/call/abcdefghijklmnop"), "/call/abcdefghijklmnop");
++  assert.equal(edurackCallPath("https://evil.example/call/abcdefghijklmnop"), null);
++  assert.equal(edurackCallPath("https://meet.google.com/abc"), null);
++  assert.equal(edurackCallPath(null), null);
++});
