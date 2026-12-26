@@ -25,6 +25,11 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
   const [code, setCode] = useState<string | null>(null);
   const [stats, setStats] = useState<CallStats | null>(null);
   const [offline, setOffline] = useState(false);
+  // Screen sharing for the student is off until the mentor allows it. The mentor's side holds the setting.
+  const [studentMayShare, setStudentMayShare] = useState(false);
+  const [altCamera, setAltCamera] = useState<{ track: MediaStreamTrack | null; facing: "user" | "environment" } | null>(null);
+  const flipping = useRef(false);
+  const isMentor = joined.role === "mentor";
 
   const peer = useRef<CallPeer | null>(null);
   const iceServers = useRef(joined.iceServers);
@@ -34,7 +39,8 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
   const finished = useRef(false);
 
   const audioTrack = media?.getAudioTracks()[0] ?? null;
-  const cameraTrack = media?.getVideoTracks()[0] ?? null;
+  const cameraTrack = altCamera ? altCamera.track : (media?.getVideoTracks()[0] ?? null);
+  const facing = altCamera?.facing ?? "user";
   const screenTrack = screen?.getVideoTracks()[0] ?? null;
   const videoOut = screenTrack ?? (cam && !audioOnly && !peerFlags?.audioOnly ? cameraTrack : null);
   const tracks = useRef({ audio: audioTrack, video: videoOut });
@@ -56,6 +62,13 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
   useEffect(() => {
     peer.current?.send({ type: "state", ...flagsRef.current });
   }, [mic, cam, screenTrack, hand, audioOnly, peerFlags?.audioOnly, channelOpen]);
+  useEffect(() => {
+    if (isMentor) peer.current?.send({ type: "permissions", share: studentMayShare });
+  }, [isMentor, studentMayShare, channelOpen]);
+  useEffect(() => {
+    if (!isMentor && !studentMayShare) setScreen(null);
+  }, [isMentor, studentMayShare]);
+  useEffect(() => () => altCamera?.track?.stop(), [altCamera]);
 
   const finish = useCallback((reason: EndReason) => {
     if (finished.current) return;
@@ -107,6 +120,7 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
       setRemote(null);
       setChannelOpen(false);
       setPeerFlags(null);
+      if (joined.role !== "mentor") setStudentMayShare(false);
       setCode(null);
       const next = new CallPeer({
         role: joined.role,
@@ -124,7 +138,10 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
         onFingerprint: setCode,
         onMessage: (m: PeerMessage) => {
           if (m.type === "chat") setChat((c) => [...c, { id: m.id, mine: false, text: String(m.text).slice(0, 2000), at: m.at }]);
-          else setPeerFlags({ mic: m.mic, cam: m.cam, sharing: m.sharing, hand: m.hand, audioOnly: m.audioOnly });
+          else if (m.type === "permissions") {
+            // A student can't grant themselves anything by sending this to the mentor.
+            if (joined.role === "student") setStudentMayShare(m.share === true);
+          } else setPeerFlags({ mic: m.mic, cam: m.cam, sharing: m.sharing, hand: m.hand, audioOnly: m.audioOnly });
         },
       });
       peer.current = next;
@@ -202,12 +219,31 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
 
   async function toggleShare() {
     if (screen) return setScreen(null);
+    if (!isMentor && !studentMayShare) return;
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
       stream.getVideoTracks()[0].onended = () => setScreen(null);
       setScreen(stream);
     } catch {
       // the picker was dismissed
+    }
+  }
+
+  /** Phones: switch between the front and back camera. */
+  async function flipCamera() {
+    if (flipping.current) return;
+    flipping.current = true;
+    const next = facing === "user" ? "environment" : "user";
+    const open = async (mode: string) =>
+      (await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1280 } } })).getVideoTracks()[0];
+    // Many phones can't open the second camera while the first is still running.
+    cameraTrack?.stop();
+    try {
+      setAltCamera({ track: await open(next), facing: next });
+    } catch {
+      setAltCamera({ track: await open(facing).catch(() => null), facing });
+    } finally {
+      flipping.current = false;
     }
   }
 
@@ -232,5 +268,6 @@ export function useCall(joined: JoinedRoom, roomCode: string, media: MediaStream
     mic, setMic, cam, setCam, hand, setHand, audioOnly, setAudioOnly, screen, toggleShare,
     remote, connection, peerPresent, peerFlags, channelOpen, chat, sendChat, code, stats, offline, leave,
     hasAudio: !!audioTrack, hasCamera: !!cameraTrack,
+    cameraTrack, facing, flipCamera, studentMayShare, setStudentMayShare,
   };
 }

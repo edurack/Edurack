@@ -7,7 +7,9 @@ import type { CallRole, SignalKind } from "./video-room-core";
 
 export type PeerMessage =
   | { type: "chat"; id: string; text: string; at: number }
-  | { type: "state"; mic: boolean; cam: boolean; sharing: boolean; hand: boolean; audioOnly: boolean };
+  | { type: "state"; mic: boolean; cam: boolean; sharing: boolean; hand: boolean; audioOnly: boolean }
+  /** Mentor to student only: what the student may do. */
+  | { type: "permissions"; share: boolean };
 
 export type CallStats = {
   candidateType: "host" | "srflx" | "prflx" | "relay" | "unknown";
@@ -64,7 +66,7 @@ export class CallPeer {
     this.channel.onmessage = (e) => {
       try {
         const m = JSON.parse(String(e.data)) as PeerMessage;
-        if (m.type === "chat" || m.type === "state") opts.onMessage(m);
+        if (m.type === "chat" || m.type === "state" || m.type === "permissions") opts.onMessage(m);
       } catch {
         // ignore anything that isn't ours
       }

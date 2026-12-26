@@ -203,7 +203,8 @@ export const leaveCallRoom = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ticket = await requireTicket(data.roomTicket);
     const { query } = await import("@/lib/video-room-server");
-    const end = Boolean(data.endForAll) && (ticket.role === "mentor" || ticket.isTest);
+    // Only the mentor side can end a call for both, in test rooms too.
+    const end = Boolean(data.endForAll) && ticket.role === "mentor";
     await query(
       `update edurack_video.rooms set ${ticket.role}_seen_at = null
          ${end ? ", status = 'ended', ended_at = now(), ended_by = $3" : ""}
